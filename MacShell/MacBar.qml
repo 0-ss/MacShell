@@ -1996,6 +1996,7 @@ Scope {
         signal closeClicked()
         width: parent ? parent.width : 340
         height: Math.max(74, textCol.height + 30)
+        readonly property string otp: root.otpCode(nb.summary + "\n" + nb.body)
 
         readonly property string agoText: {
             var m = Math.floor((nb.nowMs - nb.stamp) / 60000);
@@ -2064,6 +2065,46 @@ Scope {
                 color: nb.t.fg
                 font.family: root.fontForWeight(Font.Normal, nb.t.fam); font.pixelSize: 13
                 wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
+            }
+            // a one-time code in the text: a "Fill Code" button, like macOS's code AutoFill
+            Item {
+                visible: nb.otp !== ""
+                width: parent.width; height: visible ? 38 : 0
+                Rectangle {
+                    id: otpBtn
+                    property bool done: false
+                    y: 8; height: 28; radius: 14
+                    width: otpRow.implicitWidth + 26
+                    color: otpMa.pressed ? nb.t.btnHover : (otpMa.containsMouse ? nb.t.btnHover : nb.t.btnOff)
+                    Row {
+                        id: otpRow
+                        anchors.centerIn: parent
+                        spacing: 7
+                        Glyph { anchors.verticalCenter: parent.verticalCenter; width: 13; height: 13; kind: otpBtn.done ? "check" : "clipboard"; color: nb.t.fg }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: otpBtn.done ? I18n.tr("Filled and copied") : I18n.tr("Fill Code")
+                            color: nb.t.fg
+                            font.family: root.fontForWeight(Font.Medium, nb.t.fam); font.pixelSize: 13; font.weight: Font.Medium
+                        }
+                        Text {
+                            visible: !otpBtn.done
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: nb.otp
+                            color: nb.t.fg
+                            font.family: root.fontForWeight(Font.Bold, nb.t.fam); font.pixelSize: 13; font.weight: Font.Bold
+                            font.letterSpacing: 1.2
+                        }
+                    }
+                    MouseArea {
+                        id: otpMa
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: { root.otpFill(nb.otp); otpBtn.done = true; otpDone.restart(); }
+                    }
+                    Timer { id: otpDone; interval: 2500; onTriggered: otpBtn.done = false }
+                }
             }
         }
         Text {
@@ -4422,6 +4463,33 @@ Scope {
         var app = (n.appName || "").toLowerCase();
         try { if (n.hints && (n.hints["sound-file"] || n.hints["sound-name"])) return false; } catch (e) {}
         return systemNotifApps.indexOf(app) >= 0;
+    }
+    // ── one-time codes (2FA) in notifications: "Your verification code is 123456", "G-123456 is your Google code", "123 456" ──
+    // A 4–8 digit number counts only when a code word is near it (within 120 characters). Years, prices, times, dates,
+    // phone numbers and numbers inside links or order numbers (#…) are skipped. Returns the digits, or "".
+    readonly property string otpWords: "\\b(codes?|passcode|verification|verify|otp|one[- ]time|pin|2fa|two[- ]factor|authenticat\\w*)\\b"
+    function otpCode(text) {
+        var s = String(text || "");
+        if (s.length > 800) s = s.substring(0, 800);
+        var keys = [], kr = new RegExp(otpWords, "gi"), k;
+        while ((k = kr.exec(s)) !== null) keys.push(k.index);
+        if (keys.length === 0) return "";
+        var re = /(^|[^\w$€£¥#\/=.,:+-])(?:G-)?(\d{3}[ -]\d{3}|\d{4,8})(?![\w$€£¥%]|[.,:\/ -]\d)/g;
+        var best = "", bestD = 1e9, m;
+        while ((m = re.exec(s)) !== null) {
+            var digits = m[2].replace(/[ -]/g, "");
+            if (/^(19|20)\d\d$/.test(digits)) continue;                      // a year
+            var pos = m.index + m[1].length, d = 1e9;
+            for (var i = 0; i < keys.length; i++) d = Math.min(d, Math.abs(keys[i] - pos));
+            if (d < bestD) { bestD = d; best = digits; }
+        }
+        return bestD <= 120 ? best : "";
+    }
+    // Fill Code: types the code into the text box that has the keyboard (clicking a notification does not move the focus
+    // away from it), and also copies it, marked sensitive so the clipboard history does not keep it
+    function otpFill(code) {
+        if (!/^\d{4,8}$/.test(code)) return;
+        Quickshell.execDetached(["sh", "-c", "printf %s \"$1\" | wl-copy --sensitive; command -v wtype >/dev/null 2>&1 && wtype -- \"$1\"", "sh", code]);
     }
     function notifReceive(n) {
         n.tracked = true;
