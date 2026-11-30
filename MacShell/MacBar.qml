@@ -8978,7 +8978,7 @@ Scope {
                 anchors.fill: parent
                 focus: true
 
-                // releasing ALT switches to the selected app; TAB / SHIFT+TAB / arrows cycle; ESC cancels
+                // releasing ALT (or ⌘ / Super, for ⌘Tab) switches to the selected app; TAB / SHIFT+TAB / arrows cycle; ESC cancels
                 Keys.onPressed: event => {
                     if (event.key === Qt.Key_Tab || event.key === Qt.Key_Right) { root.swNext(1); event.accepted = true; }
                     else if (event.key === Qt.Key_Backtab || event.key === Qt.Key_Left) { root.swNext(-1); event.accepted = true; }
@@ -8986,7 +8986,8 @@ Scope {
                     else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { root.swCommit(); event.accepted = true; }
                 }
                 Keys.onReleased: event => {
-                    if (event.key === Qt.Key_Alt && !event.isAutoRepeat) { root.swCommit(); event.accepted = true; }
+                    if ((event.key === Qt.Key_Alt || event.key === Qt.Key_Meta || event.key === Qt.Key_Super_L || event.key === Qt.Key_Super_R)
+                            && !event.isAutoRepeat) { root.swCommit(); event.accepted = true; }
                 }
 
                 Loader {
