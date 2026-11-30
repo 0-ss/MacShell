@@ -154,9 +154,9 @@ void main()
     vec3 behind = col;                                            // the colour right behind this pixel, kept for the border below
     float lw    = smoothstep(0.30, 0.80, l);
     float adapt = mix(0.78, 1.28, mix(1.0 - lw, lw, dark));       // more tint where the backdrop would fight the icons
-    vec3 tintC  = mix(vec3(1.0), vec3(0.09, 0.09, 0.10), dark);
+    vec3 tintC  = mix(vec3(1.0), vec3(0.15, 0.15, 0.17), dark);   // macos-look: smoky grey rather than near-black in dark mode
     col = mix(col, tintC, clamp(tintMix * adapt, 0.0, 1.0));
-    col += mix(0.055, 0.020, dark);
+    col += mix(0.055, 0.050, dark);                               // macos-look: Tahoe-like luminous haze over dark wallpapers
 
     // ── depth: soft light from above, faint absorption toward the edge (clear glass, not smoked) ──
     float ty = clamp((q.y + hs.y) / glassSize.y, 0.0, 1.0);
