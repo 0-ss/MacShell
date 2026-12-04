@@ -3728,7 +3728,7 @@ Scope {
                     }
                     m.push(msep());
                     m.push(mi(I18n.tr("Hide ") + n, "", disp('hl.dsp.window.move({ workspace = "special:hidden", follow = false })')));
-                    m.push(mi("Show Hidden Windows", "", disp('hl.dsp.workspace.toggle_special("hidden")')));
+                    m.push(mi("Show Hidden Windows", "", function () { root.restoreTucked("hidden"); }));
                     m.push(msep());
                     m.push(mi(I18n.tr("Quit ") + n, "Ctrl+Q", function () { root.quitActive(); }));
                     m.push(mc("Force Quit " + n, function () { root.forceQuitActive(aw); }));
@@ -3823,14 +3823,14 @@ Scope {
                     m.push(mi("Move to Previous Workspace", "", disp('hl.dsp.window.move({ workspace = "-1" })')));
                     m.push(msep());
                 }
-                m.push(mi("Show Hidden Windows", "", disp('hl.dsp.workspace.toggle_special("hidden")')));
-                m.push(mi("Show Minimized Windows", "", disp('hl.dsp.workspace.toggle_special("minimized")')));
+                m.push(mi("Show Hidden Windows", "", function () { root.restoreTucked("hidden"); }));
+                m.push(mi("Show Minimized Windows", "", function () { root.restoreTucked("minimized"); }));
                 var tls = ToplevelManager.toplevels.values;
                 if (tls.length > 0) m.push(msep());
                 for (i = 0; i < tls.length && i < 8; i++) {
                     (function (w) {
                         var t = (w.title && w.title.length > 0) ? w.title : w.appId;
-                        m.push(mchk(t, "", w.activated, function () { w.activate(); }));
+                        m.push(mchk(t, "", w.activated, function () { root.showTl(w); }));
                     })(tls[i]);
                 }
             } else if (name === "help") {
@@ -5005,6 +5005,8 @@ Scope {
             var t = root.swPending;
             root.swPending = null;
             if (!t) return;
+            // a minimised / hidden window comes back onto this desktop instead of opening its special workspace on top of everything
+            if (t.tucked && t.addr !== "" && root.hub && root.hub.showWindow) { root.hub.showWindow(t.addr); return; }
             // Hyprland 0.55+ is Lua: `hyprctl dispatch` takes a Lua expression, the old "focuswindow ..." strings fail.
             var lua = "";
             if (t.ws > 0) lua += "hl.dispatch(hl.dsp.focus({ workspace = \"" + t.ws + "\" })); ";
@@ -5042,10 +5044,17 @@ Scope {
         }
         console.log("[switcher] app=" + a.appId + " matched=" + (hit ? "yes" : "no") + " addr=" + addr + " ws=" + ws);
         if (!hit && !a.appId) { try { a.win.activate(); } catch (e2) {} return; }
-        root.swPending = { addr: addr, ws: ws, cls: (a.cls || a.appId || "").replace(/[\\"']/g, "") };
+        var tucked = !!(hit && root.hub && root.hub.wsNameOf && /^special:(minimized|hidden)$/.test(root.hub.wsNameOf(hit)));
+        root.swPending = { addr: addr, ws: ws, tucked: tucked, cls: (a.cls || a.appId || "").replace(/[\\"']/g, "") };
         swFocusTimer.restart();
     }
     function swCancel() { root.swOpen = false; }
+    // minimised (⌘M) / hidden (⌘H) windows come back onto the current desktop, in front (shell.qml showWindow / restoreAll)
+    function showTl(tl) { if (!tl) return; if (!(root.hub && root.hub.showToplevel && root.hub.showToplevel(tl))) tl.activate(); }
+    function restoreTucked(name) {
+        if (root.hub && root.hub.restoreAll) root.hub.restoreAll(name);
+        else Hyprland.dispatch('hl.dsp.workspace.toggle_special("' + name + '")');
+    }
     IpcHandler {
         target: "switcher"
         function next(): void { root.swNext(1); }
