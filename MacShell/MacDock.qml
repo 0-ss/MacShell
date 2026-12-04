@@ -690,7 +690,7 @@ Scope {
             { id: "displays",   sec: 2, name: "Displays",        wg: "sun",        c1: "#3D9BFF", c2: "#0A6CFF", keys: "brightness night shift monitor resolution refresh scale" },
             { id: "battery",    sec: 2, name: "Battery",         wg: "bolt",       c1: "#4CD964", c2: "#28A745", keys: "power energy charge profile performance game mode gaming fullscreen" },
             // 3 · Desktop
-            { id: "dock",       sec: 3, name: "Desktop & Dock",  glyph: "dock",     c1: "#2C2C2E", c2: "#1C1C1E", keys: "size icon magnification zoom spacing margin distance corner radius round square edge hide auto labels indicators bounce trash monitor preview app switcher alt tab" },
+            { id: "dock",       sec: 3, name: "Desktop & Dock",  glyph: "dock",     c1: "#2C2C2E", c2: "#1C1C1E", keys: "size icon magnification zoom spacing margin distance corner radius round square edge hide auto labels indicators bounce trash monitor preview app switcher alt tab window title bar titlebar buttons traffic lights minimize minimise close" },
             { id: "menubar",    sec: 3, name: "Menu Bar",        glyph: "menubar",  c1: "#3D9BFF", c2: "#0A6CFF", keys: "panel bar height clock date seconds 24 hour battery tray search spotlight week monday style liquid bluetooth screenshots" },
             { id: "controlcenter", sec: 3, name: "Control Center", wg: "cc",       c1: "#8E8E93", c2: "#636366", keys: "modules tiles controls" },
             { id: "widgets",    sec: 3, name: "Widgets",         glyph: "widgets",  c1: "#FF9F0A", c2: "#FF7A00", keys: "desktop widgets weather clock calendar player image photo add remove arrange edit size temperature fahrenheit celsius city location" },
@@ -2471,6 +2471,21 @@ Scope {
                         t: pal
                         title: I18n.tr("Show Trash in the Dock")
                         SSwitch { t: pal; checked: root.showTrash; onToggled: v => root.showTrash = v }
+                    }
+                }
+
+                SLabel { t: pal; header: true; text: I18n.tr("Windows") }
+                SCard {
+                    t: pal
+                    SRow {
+                        t: pal
+                        title: I18n.tr("Title bars with window buttons")
+                        subtitle: I18n.tr("Close, minimize and full-screen buttons on every window. Drag the title bar to move a window, double-click it to zoom")
+                        SSwitch {
+                            t: pal
+                            checked: !!(root.hub && root.hub.decor && root.hub.decor.enabled)
+                            onToggled: v => { if (root.hub && root.hub.decor) root.hub.decor.enabled = v; }
+                        }
                     }
                 }
             }
@@ -4490,8 +4505,10 @@ Scope {
         return out;
     }
 
+    // bring a window forward; a minimised / hidden one comes back to the current desktop first (see shell.qml showWindow)
+    function showTl(tl) { if (!tl) return; if (!(hub && hub.showToplevel && hub.showToplevel(tl))) tl.activate(); }
     function activate(item, forceNew) {
-        if (item.kind === "win") { if (item.tl) item.tl.activate(); return; }
+        if (item.kind === "win") { showTl(item.tl); return; }
         if (item.special === "apps") { if (bar) bar.spotOpen("apps"); return; }
         if (item.special === "trash") {
             // the file manager first (Dolphin understands trash:/ natively); xdg-open only as the last resort
@@ -4503,9 +4520,13 @@ Scope {
         }
         var wins = windowsFor(item.key);
         if (wins.length > 0 && !forceNew) {
+            // as on a Mac: the app's windows that are on screen take turns; a minimised one only comes back when none is showing
+            var shown = [], tucked = [];
+            for (var s = 0; s < wins.length; s++) ((hub && hub.isTucked && hub.isTucked(wins[s])) ? tucked : shown).push(wins[s]);
+            if (shown.length === 0) { showTl(tucked[0]); return; }
             var idx = -1;
-            for (var i = 0; i < wins.length; i++) if (wins[i].activated) idx = i;
-            wins[(idx + 1) % wins.length].activate();
+            for (var i = 0; i < shown.length; i++) if (shown[i].activated) idx = i;
+            showTl(shown[(idx + 1) % shown.length]);
             return;
         }
         if (item.entry || item.key) {
@@ -4609,7 +4630,7 @@ Scope {
                 (function (w) {
                     var t = w.title && w.title.length > 0 ? w.title : item.name;
                     m.push({ kind: "item", label: (w.activated ? "\u2713  " : "") + t,
-                             run: function () { w.activate(); } });
+                             run: function () { root.showTl(w); } });
                 })(wins[i]);
             }
             m.push({ kind: "sep" });
