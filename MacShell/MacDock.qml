@@ -77,7 +77,10 @@ Scope {
         onLoaded: { try { root.displays = JSON.parse(text()); } catch (e) {} root.applySavedModes(); }
     }
     function saveDisplays() { dispFile.setText(JSON.stringify(root.displays, null, 2)); }
-    function refreshMons() { if (!monListProc.running) monListProc.running = true; }
+    function refreshMons() {
+        if (hub && hub.comp && hub.comp.isNiri) { hub.comp.refreshOutputs(); root.monList = hub.comp.monData; return; }
+        if (!monListProc.running) monListProc.running = true;
+    }
     Process {
         id: monListProc
         command: ["hyprctl", "-j", "monitors"]
@@ -88,7 +91,8 @@ Scope {
         var m = null;
         for (var i = 0; i < monList.length; i++) if (monList[i].name === out) m = monList[i];
         var pos = m ? (m.x + "x" + m.y) : "auto", sc = m ? m.scale : 1;
-        Quickshell.execDetached(["hyprctl", "eval", "hl.monitor({ output = \"" + out + "\", mode = \"" + mode + "\", position = \"" + pos + "\", scale = " + sc + " })"]);
+        if (hub && hub.comp) hub.comp.setMonitorMode(out, mode, pos, sc);
+        else Quickshell.execDetached(["hyprctl", "eval", "hl.monitor({ output = \"" + out + "\", mode = \"" + mode + "\", position = \"" + pos + "\", scale = " + sc + " })"]);
         monRefreshSoon.restart();
     }
     Timer { id: monRefreshSoon; interval: 700; onTriggered: root.refreshMons() }
@@ -124,7 +128,10 @@ Scope {
     }
     function applySavedModes() {
         var mm = displays.modes || {};
-        for (var k in mm) Quickshell.execDetached(["hyprctl", "eval", "hl.monitor({ output = \"" + k + "\", mode = \"" + mm[k] + "\", position = \"auto\", scale = 1 })"]);
+        for (var k in mm) {
+            if (hub && hub.comp) hub.comp.setMonitorMode(k, mm[k], "auto", 1);
+            else Quickshell.execDetached(["hyprctl", "eval", "hl.monitor({ output = \"" + k + "\", mode = \"" + mm[k] + "\", position = \"auto\", scale = 1 })"]);
+        }
         if (displays.primary) root.monitorPrimary = displays.primary;
         refreshMons();
     }
@@ -773,6 +780,7 @@ Scope {
             nw = Math.max(minW, Math.round(nw)); nh = Math.max(minH, Math.round(nh));
             console.log('[macshell-settings] resize on release:', width + 'x' + height, '->', nw + 'x' + nh);
             if (nw === width && nh === height) return;
+            if (root.hub && root.hub.comp && !root.hub.comp.isHyprland) return;
             var sel = 'window = "title:^(' + title + ')$"';
             // current position (left / top edges keep the opposite edge fixed by moving the window as well)
             var ox = null, oy = null, cs = root.glassClients || [];
@@ -799,6 +807,7 @@ Scope {
             interval: 60
             repeat: true
             onTriggered: {
+                if (root.hub && root.hub.comp && !root.hub.comp.isHyprland) { stop(); return; }
                 // the compositor maps the window a moment after it becomes visible: send the dispatches a few times
                 var sel = 'window = "title:^(' + prefsWindow.title + ')$"';
                 Hyprland.dispatch('hl.dsp.window.float({ action = "enable", ' + sel + ' })');
@@ -3085,7 +3094,15 @@ Scope {
                 id: dispPane
                 spacing: 10
                 property var mons: []
-                Component.onCompleted: { monList.running = true; root.refreshMons(); }
+                Component.onCompleted: {
+                    if (root.hub && root.hub.comp && root.hub.comp.isNiri) {
+                        root.hub.comp.refreshOutputs();
+                        dispPane.mons = root.hub.comp.monData;
+                    } else {
+                        monList.running = true;
+                    }
+                    root.refreshMons();
+                }
                 Process {
                     id: monList
                     command: ["hyprctl", "-j", "monitors"]
@@ -4031,7 +4048,7 @@ Scope {
                             y: 138
                             width: parent.width
                             horizontalAlignment: Text.AlignHCenter
-                            text: I18n.tr("Version 0.5.3 \u2022 Hyprland \u2022 Quickshell")
+                            text: "Version 0.5.3 \u2022 " + (root.hub && root.hub.comp ? root.hub.comp.name : "Hyprland") + " \u2022 Quickshell"
                             color: pal.text2
                             font.family: root.fontForWeight(Font.Normal, pal.fam)
                             font.pixelSize: 12
@@ -4865,6 +4882,11 @@ Scope {
     property bool refreshPending: false
 
     function refreshBusy() {
+        if (hub && hub.comp && hub.comp.isNiri) {
+            root.monData = hub.comp.monData;
+            root.computeBusy(hub.comp.glassClients);
+            return;
+        }
         if (monProc.running || clientProc.running) { refreshPending = true; return; }
         monProc.running = true;
     }
@@ -4913,6 +4935,10 @@ Scope {
         target: Hyprland
         function onRawEvent(event) { busyDebounce.restart(); tickDebounce.restart(); }
     }
+    Connections {
+        target: root.hub ? root.hub.comp : null
+        function onGeometryChanged() { if (root.hub && root.hub.comp && root.hub.comp.isNiri) { busyDebounce.restart(); tickDebounce.restart(); } }
+    }
     Timer { id: busyDebounce; interval: 120; onTriggered: root.refreshBusy() }
 
     // The Settings window has to be floating from its FIRST frame, otherwise Hyprland tiles it full size and it only jumps to
@@ -4920,6 +4946,7 @@ Scope {
     // at map time, so the shell registers one itself (Hyprland 0.55+ Lua, `hyprctl eval`): no Hyprland config edit needed.
     // force = false keeps it idempotent (one rule per Hyprland session); a config reload drops it, so that re-registers it.
     function registerSettingsRule(force) {
+        if (hub && hub.comp && !hub.comp.isHyprland) return;
         var rule = 'hl.window_rule({ name = "macshell-settings-float", match = { title = "^(macshell Settings)$" }, float = true, center = true, border_size = 0 })';
         Quickshell.execDetached(["hyprctl", "eval", force ? ('macshell_settings_rule = ' + rule) : ('macshell_settings_rule = macshell_settings_rule or ' + rule)]);
     }
@@ -5236,21 +5263,29 @@ Scope {
                 }
                 function moveReal() {
                     if (!following || !tearAddr) return;
+                    if (root.hub && root.hub.comp && !root.hub.comp.isHyprland) return;
                     var p = realPos();
                     Hyprland.dispatch('hl.dsp.window.move({ x = ' + p.x + ', y = ' + p.y + ', "exact", ' + wsel() + ' })');
                 }
                 function handoff() {
                     if (following || !tearAddr) return;
                     following = true;
-                    var mon = Hyprland.monitorFor(win.modelData);
+                    var mon = (root.hub && root.hub.comp) ? root.hub.comp.monitorForScreen(win.modelData) : Hyprland.monitorFor(win.modelData);
                     var ws = (mon && mon.activeWorkspace) ? String(mon.activeWorkspace.name) : "";
-                    var p = realPos(), sel = wsel();
-                    if (ws) Hyprland.dispatch('hl.dsp.window.move({ workspace = "' + ws + '", follow = false, ' + sel + ' })');
-                    Hyprland.dispatch('hl.dsp.window.fullscreen_state({ internal = 0, client = 0, ' + sel + ' })');
-                    Hyprland.dispatch('hl.dsp.window.float({ action = "enable", ' + sel + ' })');
-                    Hyprland.dispatch('hl.dsp.window.set_prop({ prop = "no_anim", value = "1", ' + sel + ' })');
-                    Hyprland.dispatch('hl.dsp.window.resize({ x = ' + Math.round(tearW) + ', y = ' + Math.round(tearH) + ', "exact", ' + sel + ' })');
-                    Hyprland.dispatch('hl.dsp.window.move({ x = ' + p.x + ', y = ' + p.y + ', "exact", ' + sel + ' })');
+                    if (root.hub && root.hub.comp && root.hub.comp.isNiri) {
+                        var nid = String(tearAddr).replace(/^0x/, "");
+                        Quickshell.execDetached(["sh", "-c",
+                            "niri msg action focus-window --id \"$1\"" + (ws ? " && niri msg action move-window-to-workspace \"$2\"" : "") + " && niri msg action move-window-to-floating",
+                            "sh", nid, ws]);
+                    } else {
+                        var p = realPos(), sel = wsel();
+                        if (ws) Hyprland.dispatch('hl.dsp.window.move({ workspace = "' + ws + '", follow = false, ' + sel + ' })');
+                        Hyprland.dispatch('hl.dsp.window.fullscreen_state({ internal = 0, client = 0, ' + sel + ' })');
+                        Hyprland.dispatch('hl.dsp.window.float({ action = "enable", ' + sel + ' })');
+                        Hyprland.dispatch('hl.dsp.window.set_prop({ prop = "no_anim", value = "1", ' + sel + ' })');
+                        Hyprland.dispatch('hl.dsp.window.resize({ x = ' + Math.round(tearW) + ', y = ' + Math.round(tearH) + ', "exact", ' + sel + ' })');
+                        Hyprland.dispatch('hl.dsp.window.move({ x = ' + p.x + ', y = ' + p.y + ', "exact", ' + sel + ' })');
+                    }
                     if (tearItem && tearItem.tl) tearItem.tl.activate();
                     if (oldVisible) { oldSnap.scale = 1; oldSnap.opacity = 1; oldSnap.shown = true; oldOut.restart(); }
                     // the real window appears exactly where its preview is, the preview fades off it
@@ -5259,12 +5294,19 @@ Scope {
                 function finishFollow() {
                     following = false;
                     tearing = false;
-                    if (tearAddr) Hyprland.dispatch('hl.dsp.window.set_prop({ prop = "no_anim", value = "0", ' + wsel() + ' })');
+                    if (tearAddr && (!root.hub || !root.hub.comp || root.hub.comp.isHyprland)) Hyprland.dispatch('hl.dsp.window.set_prop({ prop = "no_anim", value = "0", ' + wsel() + ' })');
                     tearAddr = "";
                     if (!ghostFade.running) tearItem = null;
                     else ghostFade.finished.connect(function () { if (!ui.tearing) ui.tearItem = null; });
                 }
                 function hyprOf(tl) {
+                    if (root.hub && root.hub.comp && root.hub.comp.isNiri) {
+                        var cl = root.hub.comp.glassClients || [];
+                        for (var j = 0; j < cl.length; j++) {
+                            if (root.hub.comp.toplevelFor(cl[j].address) === tl) return { address: cl[j].address, lastIpcObject: cl[j] };
+                        }
+                        return null;
+                    }
                     var v = Hyprland.toplevels.values;
                     for (var i = 0; i < v.length; i++) if (v[i].wayland === tl) return v[i];
                     return null;
@@ -5286,7 +5328,7 @@ Scope {
                         var k = Math.min(1, (sw * 0.78) / w, (sh * 0.78) / hh);
                         tearW = Math.round(w * k); tearH = Math.round(hh * k);
                         // where it is now: if that's on screen here, a still copy will stand in for it at the hand-off
-                        var mon0 = Hyprland.monitorFor(win.modelData);
+                        var mon0 = (root.hub && root.hub.comp) ? root.hub.comp.monitorForScreen(win.modelData) : Hyprland.monitorFor(win.modelData);
                         oldSnap.shown = false; oldOut.stop();
                         oldVisible = !!(o && o.at && o.workspace && mon0 && mon0.activeWorkspace && o.workspace.id === mon0.activeWorkspace.id);
                         if (oldVisible) {

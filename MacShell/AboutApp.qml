@@ -111,6 +111,7 @@ Scope {
             interval: 60
             repeat: true
             onTriggered: {
+                if (root.hub && root.hub.comp && !root.hub.comp.isHyprland) { stop(); return; }
                 // the compositor maps the window a moment after it becomes visible: send the dispatches a few times
                 var sel = 'window = "title:^(' + win.title + ')$"';
                 Hyprland.dispatch('hl.dsp.window.float({ action = "enable", ' + sel + ' })');

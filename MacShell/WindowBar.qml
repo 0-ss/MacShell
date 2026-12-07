@@ -32,6 +32,7 @@ Scope {
     // which window has focus, from the same toplevel manager the menu bar uses
     readonly property var activeTl: ToplevelManager.activeToplevel
     readonly property string activeAddr: {
+        if (hub && hub.comp && hub.comp.isNiri) return hub.comp.activeAddress;
         if (!activeTl) return "";
         var ts = Hyprland.toplevels.values;
         for (var i = 0; i < ts.length; i++)
@@ -56,11 +57,20 @@ Scope {
     function dispatch(d) { Hyprland.dispatch(d + "({ window = \"address:" + activeAddr + "\" })"); }
     function close() {
         var a = activeAddr;
-        var go = function () { Hyprland.dispatch('hl.dsp.window.close({ window = "address:' + a + '" })'); };
+        var go = function () {
+            if (hub && hub.comp) hub.comp.closeWindow(a);
+            else Hyprland.dispatch('hl.dsp.window.close({ window = "address:' + a + '" })');
+        };
         if (hub && hub.closeQuietly) hub.closeQuietly(go); else go();     // live captures pause for a moment first
     }
-    function minimize() { Hyprland.dispatch('hl.dsp.window.move({ workspace = "special:minimized", follow = false, window = "address:' + activeAddr + '" })'); }
-    function zoom() { Hyprland.dispatch('hl.dsp.window.fullscreen_state({ internal = 2, client = 0, window = "address:' + activeAddr + '" })'); }
+    function minimize() {
+        if (hub && hub.comp) hub.comp.minimizeWindow(activeAddr);
+        else Hyprland.dispatch('hl.dsp.window.move({ workspace = "special:minimized", follow = false, window = "address:' + activeAddr + '" })');
+    }
+    function zoom() {
+        if (hub && hub.comp) hub.comp.zoomWindow(activeAddr, false);
+        else Hyprland.dispatch('hl.dsp.window.fullscreen_state({ internal = 2, client = 0, window = "address:' + activeAddr + '" })');
+    }
 
     Variants {
         model: root.enabled ? Quickshell.screens : []
@@ -78,7 +88,8 @@ Scope {
             mask: Region { item: cluster }
 
             readonly property var c: root.active
-            readonly property bool here: c && c.monitor !== undefined && modelData && Hyprland.monitorFor(modelData) && Hyprland.monitorFor(modelData).id === c.monitor
+            readonly property var mon: (root.hub && root.hub.comp) ? root.hub.comp.monitorForScreen(modelData) : Hyprland.monitorFor(modelData)
+            readonly property bool here: c && c.monitor !== undefined && modelData && mon && mon.id === c.monitor
             readonly property real wx: c ? c.at[0] - modelData.x : 0
             readonly property real wy: c ? c.at[1] - modelData.y : 0
 

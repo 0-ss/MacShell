@@ -282,7 +282,8 @@ Scope {
     PanelWindow {
         id: banner
         screen: {
-            var n = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : "";
+            var n = (root.hub && root.hub.comp && root.hub.comp.isNiri) ? root.hub.comp.focusedMonitorName
+                  : (Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : "");
             for (var i = 0; i < Quickshell.screens.length; i++) if (Quickshell.screens[i].name === n) return Quickshell.screens[i];
             return Quickshell.screens[0];
         }
