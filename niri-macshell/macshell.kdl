@@ -1,0 +1,24 @@
+// MacShell configuration snippet for Niri
+// Include this in your ~/.config/niri/config.kdl with:
+//   include "macshell.kdl"
+
+spawn-at-startup "awww-daemon"
+spawn-at-startup "sh" "-c" "~/.local/bin/macshell-start"
+
+// Float MacShell's own utility windows
+window-rule {
+    match app-id=r#"^org\.quickshell$"# title=r#"^(macshell Settings|About This Linux|Clock|App Store)$"#
+    open-floating true
+}
+
+binds {
+    Mod+Space { spawn "qs" "-c" "MacShell" "ipc" "call" "spotlight" "toggle"; }
+    Mod+Z { spawn "qs" "-c" "MacShell" "ipc" "call" "settings" "toggle"; }
+    Mod+V { spawn "qs" "-c" "MacShell" "ipc" "call" "spotlight" "clipboard"; }
+    Mod+Period { spawn "qs" "-c" "MacShell" "ipc" "call" "spotlight" "emoji"; }
+    Mod+L { spawn "sh" "-c" "~/.config/quickshell/MacLock/lock-via-ipc.sh"; }
+
+    // MacShell Alt+Tab window switcher
+    Alt+Tab { spawn "qs" "-c" "MacShell" "ipc" "call" "switcher" "next"; }
+    Alt+Shift+Tab { spawn "qs" "-c" "MacShell" "ipc" "call" "switcher" "prev"; }
+}

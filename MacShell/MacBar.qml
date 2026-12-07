@@ -172,6 +172,7 @@ Scope {
     onInputSigChanged: if (settingsReady) inputApplyT.restart()
     Timer { id: inputApplyT; interval: 150; onTriggered: root.applyInput() }
     function applyInput() {
+        if (hub && hub.comp && !hub.comp.isHyprland) return;
         function b(v) { return v ? "true" : "false"; }
         Quickshell.execDetached(["hyprctl", "eval", "hl.config({ input = { repeat_rate = " + Math.round(kbRepeatRate) + ", repeat_delay = " + Math.round(kbRepeatDelay)
             + ", sensitivity = " + mouseSens.toFixed(2) + ", natural_scroll = " + b(mouseNatural)
@@ -643,6 +644,7 @@ Scope {
         sh('sh ~/.config/quickshell/MacLock/lock-via-ipc.sh; sleep 0.5; systemctl suspend');
     }
     function logOut() {
+        if (hub && hub.comp) { hub.comp.logout(); return; }
         sh('if command -v uwsm >/dev/null 2>&1 && uwsm check is-active >/dev/null 2>&1; then uwsm stop; '
            + 'else hyprctl dispatch "hl.dsp.exit()" || hyprctl dispatch exit; fi');
     }
@@ -2215,7 +2217,10 @@ Scope {
     }
     // Hyprland's view of the focused window (floating / fullscreen / pinned / pid ...), refreshed when a menu opens
     property var activeWin: null
-    function refreshActive() { if (!awProc.running) awProc.running = true; }
+    function refreshActive() {
+        if (hub && hub.comp && hub.comp.isNiri) { root.activeWin = hub.comp.activeWindow; return; }
+        if (!awProc.running) awProc.running = true;
+    }
     onActiveTlChanged: { refreshActive(); swTrack(); }      // swTrack = window-switcher recent-app order
     Process {
         id: awProc
@@ -2798,11 +2803,27 @@ Scope {
     Timer { id: kbEventRefresh; interval: 120; onTriggered: root.refreshKeyboardLayout() }
     Process {
         id: kbdProc
-        command: ["hyprctl", "-j", "devices"]
+        command: (root.hub && root.hub.comp && root.hub.comp.isNiri) ? ["niri", "msg", "-j", "keyboard-layouts"] : ["hyprctl", "-j", "devices"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
-                    var d = JSON.parse(text), ks = d.keyboards || [], k = null, i;
+                    var d = JSON.parse(text);
+                    if (root.hub && root.hub.comp && root.hub.comp.isNiri) {
+                        var names = d.names || [];
+                        var nlist = [];
+                        for (var ni = 0; ni < names.length; ni++) {
+                            var nm = String(names[ni] || "");
+                            var low = nm.toLowerCase();
+                            var code = root.kbCodeAliases[low] || nm.replace(/[^A-Za-z]/g, "").substring(0, 2).toUpperCase() || "??";
+                            nlist.push({ code: code, name: nm });
+                        }
+                        root.kbMain = "niri";
+                        root.kbLayouts = nlist;
+                        var cidx = d.current_idx !== undefined ? d.current_idx : 0;
+                        root.kbSetActive(names[cidx] || "", cidx);
+                        return;
+                    }
+                    var ks = d.keyboards || [], k = null, i;
                     for (i = 0; i < ks.length; i++) if (ks[i].main) { k = ks[i]; break; }
                     if (!k && ks.length) k = ks[0];
                     if (!k) return;
@@ -2860,10 +2881,29 @@ Scope {
         if (n < 2) return;
         i = ((i % n) + n) % n;
         kbIndex = i; keyboardLayout = kbLayouts[i].code.substring(0, 2).toUpperCase();    // show it right away, the event confirms it
-        Quickshell.execDetached(["hyprctl", "switchxkblayout", "all", String(i)]);
+        if (hub && hub.comp) hub.comp.switchKeyboardLayout(i);
+        else Quickshell.execDetached(["hyprctl", "switchxkblayout", "all", String(i)]);
         kbEventRefresh.restart();
     }
     function cycleKeyboardLayout(step) { switchKeyboardLayout(kbIndex + (step === undefined ? 1 : step)); }
+    Connections {
+        target: root.hub ? root.hub.comp : null
+        function onKeyboardLayoutIdxChanged() {
+            if (!root.hub || !root.hub.comp || !root.hub.comp.isNiri) return;
+            var names = root.hub.comp.keyboardLayouts || [];
+            var idx = root.hub.comp.keyboardLayoutIdx;
+            if (names.length > 0) {
+                var nlist = [];
+                for (var ni = 0; ni < names.length; ni++) {
+                    var nm = String(names[ni] || "");
+                    var code = root.kbCodeAliases[nm.toLowerCase()] || nm.replace(/[^A-Za-z]/g, "").substring(0, 2).toUpperCase() || "??";
+                    nlist.push({ code: code, name: nm });
+                }
+                root.kbLayouts = nlist;
+                root.kbSetActive(names[idx] || "", idx);
+            }
+        }
+    }
     Connections {
         target: Hyprland
         function onRawEvent(event) {
@@ -2947,7 +2987,7 @@ Scope {
             '# --pdeathsig: if the shell dies, the recorder is told to finish (and close the file) instead of running on',
             'if command -v setpriv >/dev/null 2>&1; then exec setpriv --pdeathsig INT wf-recorder "$@"; fi',
             'exec wf-recorder "$@"'
-        ].join("\n"), "sh", root.recordFile, Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""]
+        ].join("\n"), "sh", root.recordFile, (root.hub && root.hub.comp && root.hub.comp.isNiri) ? root.hub.comp.focusedMonitorName : (Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : "")]
         running: root.recRun
         onExited: (code, status) => {
             root.recRun = false;
@@ -2986,7 +3026,10 @@ Scope {
         var m = Math.floor(recSecs / 60), r = recSecs % 60;
         return m + ":" + (r < 10 ? "0" : "") + r;
     }
-    function pickColor() { sh("c=$(hyprpicker -a) && [ -n \"$c\" ] && notify-send -a macbar 'Color copied' \"$c\""); }
+    function pickColor() {
+        if (hub && hub.comp) { hub.comp.pickColor(); return; }
+        sh("c=$(hyprpicker -a) && [ -n \"$c\" ] && notify-send -a macbar 'Color copied' \"$c\"");
+    }
     Process {
         id: fileSearchProc
         command: ["sh", "-c", "find \"$HOME\" \\( -type f -o -type d \\) -iname \"*$1*\" -not -path '*/.cache/*' -not -path '*/.local/share/Trash/*' -not -path '*/.git/*' -not -path '*/node_modules/*' 2>/dev/null | head -n 60", "sh", root.fileQuery]
@@ -3087,13 +3130,18 @@ Scope {
             wtypeCmd += " -k " + wtypeK;
             for (var j = wtypeMods.length - 1; j >= 0; j--) wtypeCmd += " -m " + wtypeMods[j];
 
-            var focusCmd = targetAddr !== "" ? "hyprctl dispatch focuswindow address:" + targetAddr + " >/dev/null 2>&1; sleep 0.04; " : "sleep 0.03; ";
+            var focusCmd = (root.hub && root.hub.comp && root.hub.comp.isNiri)
+                         ? (targetAddr !== "" ? "niri msg action focus-window --id " + targetAddr + " >/dev/null 2>&1; sleep 0.04; " : "sleep 0.03; ")
+                         : (targetAddr !== "" ? "hyprctl dispatch focuswindow address:" + targetAddr + " >/dev/null 2>&1; sleep 0.04; " : "sleep 0.03; ");
             var sendArg = targetAddr !== "" ? (hyprMods !== "" ? hyprMods + ", " : "") + kNorm + ", address:" + targetAddr
                                            : (hyprMods !== "" ? hyprMods + ", " : "") + kNorm + ", activewindow";
 
+            var fallbackCmd = (root.hub && root.hub.comp && root.hub.comp.isNiri)
+                            ? 'true'
+                            : 'hyprctl dispatch sendshortcut "' + sendArg + '" 2>/dev/null || hyprctl dispatch sendshortcut "' + (hyprMods ? hyprMods + ", " : "") + kNorm + ', activewindow" 2>/dev/null || true';
             var fullScript = focusCmd + 'if command -v wtype >/dev/null 2>&1; then ' + wtypeCmd + '; '
                            + 'elif command -v ydotool >/dev/null 2>&1; then ydotool key ' + (mods.length ? mods.join("+") + "+" : "") + kNorm + '; '
-                           + 'else hyprctl dispatch sendshortcut "' + sendArg + '" 2>/dev/null || hyprctl dispatch sendshortcut "' + (hyprMods ? hyprMods + ", " : "") + kNorm + ', activewindow" 2>/dev/null || true; fi';
+                           + 'else ' + fallbackCmd + '; fi';
 
             Quickshell.execDetached(["sh", "-c", fullScript]);
         };
@@ -3603,6 +3651,17 @@ Scope {
     }
     function windowItems(q) {
         var out=[], s=(q||"").trim().toLowerCase(); if(!s)return out;
+        if (hub && hub.comp && hub.comp.isNiri) {
+            var cs = hub.comp.glassClients || [];
+            for (var ci = 0; ci < cs.length && out.length < 4; ci++) {
+                var c = cs[ci], ctitle = String(c.title || ""), ccls = String(c["class"] || ""), capp = root.lookup(ccls), clabel = ctitle || (capp && capp.name) || ccls;
+                if ((clabel + " " + ccls + " " + (capp ? capp.name : " ")).toLowerCase().indexOf(s) < 0) continue;
+                (function(addr, workspace, cl, name, icon){
+                    out.push({ title: name, sub: I18n.tr("Open Window"), icon: icon || "", glyph: "layers", run: function(){ root.swPending = { addr: addr, ws: workspace, cls: cl }; swFocusTimer.restart(); } });
+                })(String(c.address), c.workspace && c.workspace.id > 0 ? c.workspace.id : 0, ccls, clabel, capp ? root.iconSrc(capp.icon) : "");
+            }
+            return out;
+        }
         var ts=Hyprland.toplevels.values;
         for(var i=0;i<ts.length&&out.length<4;i++){
             var t=ts[i], o=t.lastIpcObject||{}, title=String(o.title||t.title||""), cls=String(o["class"]||t.appId||""), app=root.lookup(cls), label=title||app&&app.name||cls;
@@ -3796,10 +3855,17 @@ Scope {
                 m.push(mi("Search\u2026", "", function () { root.search(); }));
                 if (has) m.push(mi(n + " Help", "", function () { root.helpFor(id, n); }));
                 m.push(msep());
-                m.push(mi("Hyprland Keybinds", "", function () { Quickshell.execDetached(["xdg-open", "https://github.com/0-ss/MacShell#hyprland-configuration-lua"]); }));
-                m.push(mi("Reload Hyprland Config", "", function () { Quickshell.execDetached(["hyprctl", "reload"]); }));
-                m.push(msep());
-                m.push(mi("Hyprland Wiki", "", function () { Quickshell.execDetached(["xdg-open", "https://wiki.hypr.land"]); }));
+                if (root.hub && root.hub.comp && root.hub.comp.isNiri) {
+                    m.push(mi("Niri Keybinds", "", function () { root.hub.comp.showKeybinds(); }));
+                    m.push(mi("Reload Niri Config", "", function () { root.hub.comp.reloadConfig(); }));
+                    m.push(msep());
+                    m.push(mi("Niri Documentation", "", function () { Quickshell.execDetached(["xdg-open", "https://yalter.github.io/niri/"]); }));
+                } else {
+                    m.push(mi("Hyprland Keybinds", "", function () { Quickshell.execDetached(["xdg-open", "https://github.com/0-ss/MacShell#hyprland-configuration-lua"]); }));
+                    m.push(mi("Reload Hyprland Config", "", function () { Quickshell.execDetached(["hyprctl", "reload"]); }));
+                    m.push(msep());
+                    m.push(mi("Hyprland Wiki", "", function () { Quickshell.execDetached(["xdg-open", "https://wiki.hypr.land"]); }));
+                }
                 m.push(mi("Quickshell Documentation", "", function () { Quickshell.execDetached(["xdg-open", "https://quickshell.org/docs"]); }));
             }
         }
@@ -4024,39 +4090,51 @@ Scope {
     // window that merely covers the desktop keeps them alive)
     property var screenFullscreen: ({})
     readonly property string wallPauseScript: Quickshell.env("HOME") + "/.config/hypr-macshell/scripts/macshell-wallpause.sh"
+    function evaluateCover(mo, cl) {
+        var next = {}, fullMap = {};
+        for (var i = 0; i < mo.length; i++) {
+            var m = mo[i], ws = m.activeWorkspace ? m.activeWorkspace.id : -999, mw = m.width / (m.scale || 1), mh = m.height / (m.scale || 1);
+            var area = 0, full = false;
+            for (var j = 0; j < cl.length; j++) {
+                var c = cl[j];
+                if (!c.mapped || c.hidden || c.monitor !== m.id || c.workspace.id !== ws) continue;
+                if (c.fullscreen > 0 || c.fullscreen === true) { full = true; break; }
+                if (!c.floating) area += Math.min(c.size[0], mw) * Math.min(c.size[1], mh);
+            }
+            next[m.name] = full || area >= mw * mh * 0.86;
+            fullMap[m.name] = full;
+        }
+        var sameF = true;
+        for (var f in fullMap) if (fullMap[f] !== (root.screenFullscreen[f] === true)) sameF = false;
+        if (!sameF) root.screenFullscreen = fullMap;
+        var same = true;
+        for (var q in next) if (next[q] !== (root.screenCovered[q] === true)) same = false;
+        if (!same) root.screenCovered = next;
+        if (!root.videoWall) return;
+        for (var k in next) if (next[k] !== (root.wallPaused[k] === true))
+            Quickshell.execDetached([root.wallPauseScript, k, next[k] ? "pause" : "resume"]);
+        root.wallPaused = next;
+    }
     Process {
         id: coverProbe
         command: ["sh", "-c", "printf '{\"m\":'; hyprctl -j monitors; printf ',\"c\":'; hyprctl -j clients; printf '}'"]
         stdout: StdioCollector {
             onStreamFinished: {
                 var o; try { o = JSON.parse(text); } catch (e) { return; }
-                var next = {}, fullMap = {};
-                for (var i = 0; i < o.m.length; i++) {
-                    var m = o.m[i], ws = m.activeWorkspace ? m.activeWorkspace.id : -999, mw = m.width / (m.scale || 1), mh = m.height / (m.scale || 1);
-                    var area = 0, full = false;
-                    for (var j = 0; j < o.c.length; j++) {
-                        var c = o.c[j];
-                        if (!c.mapped || c.hidden || c.monitor !== m.id || c.workspace.id !== ws) continue;
-                        if (c.fullscreen > 0 || c.fullscreen === true) { full = true; break; }
-                        if (!c.floating) area += Math.min(c.size[0], mw) * Math.min(c.size[1], mh);
-                    }
-                    next[m.name] = full || area >= mw * mh * 0.86;
-                    fullMap[m.name] = full;
-                }
-                var sameF = true;
-                for (var f in fullMap) if (fullMap[f] !== (root.screenFullscreen[f] === true)) sameF = false;
-                if (!sameF) root.screenFullscreen = fullMap;
-                var same = true;
-                for (var q in next) if (next[q] !== (root.screenCovered[q] === true)) same = false;
-                if (!same) root.screenCovered = next;
-                if (!root.videoWall) return;
-                for (var k in next) if (next[k] !== (root.wallPaused[k] === true))
-                    Quickshell.execDetached([root.wallPauseScript, k, next[k] ? "pause" : "resume"]);
-                root.wallPaused = next;
+                root.evaluateCover(o.m || [], o.c || []);
             }
         }
     }
-    Timer { id: coverDelay; interval: 300; onTriggered: if (!coverProbe.running) coverProbe.running = true }
+    Timer {
+        id: coverDelay; interval: 300
+        onTriggered: {
+            if (root.hub && root.hub.comp && root.hub.comp.isNiri) {
+                root.evaluateCover(root.hub.comp.monData || [], root.hub.comp.glassClients || []);
+            } else if (!coverProbe.running) {
+                coverProbe.running = true;
+            }
+        }
+    }
     Timer { interval: 1500; running: true; onTriggered: coverDelay.restart() }      // first check after start-up
     onVideoWallChanged: { wallPaused = ({}); if (videoWall) coverDelay.restart(); }
     Connections {
@@ -4066,6 +4144,10 @@ Scope {
             if (n === "openwindow" || n === "closewindow" || n === "movewindowv2" || n === "workspacev2" || n === "fullscreen"
                 || n === "changefloatingmode" || n === "focusedmonv2" || n === "activespecialv2") coverDelay.restart();
         }
+    }
+    Connections {
+        target: root.hub ? root.hub.comp : null
+        function onGeometryChanged() { if (root.hub && root.hub.comp && root.hub.comp.isNiri) coverDelay.restart(); }
     }
 
     // ═════════════ ANIMATED WALLPAPER IN THE GLASS: one small copy, never the full video ═════════════
@@ -4154,13 +4236,28 @@ Scope {
             }
         }
     }
-    Timer { id: gameProbeDelay; interval: 250; onTriggered: if (!gameProbe.running) gameProbe.running = true }
+    Timer {
+        id: gameProbeDelay; interval: 250
+        onTriggered: {
+            if (root.hub && root.hub.comp && root.hub.comp.isNiri) {
+                var w = root.hub.comp.activeWindow || {};
+                var cls = (w["class"] || w.initialClass || "");
+                root.gamingAutoActive = root.gamingAuto && (w.fullscreen > 0 || w.fullscreen === true) && root.gameClassRe.test(cls);
+            } else if (!gameProbe.running) {
+                gameProbe.running = true;
+            }
+        }
+    }
     Connections {
         target: Hyprland
         function onRawEvent(event) {
             var n = event.name;
             if (n === "fullscreen" || n === "activewindowv2" || n === "closewindow" || n === "workspacev2") gameProbeDelay.restart();
         }
+    }
+    Connections {
+        target: root.hub ? root.hub.comp : null
+        function onGeometryChanged() { if (root.hub && root.hub.comp && root.hub.comp.isNiri) gameProbeDelay.restart(); }
     }
     onGamingAutoChanged: { if (!gamingAuto) gamingAutoActive = false; else gameProbeDelay.restart(); }
 
@@ -4834,10 +4931,21 @@ Scope {
     }
 
     // ═════════════ WORKSPACES (centre of the bar) ═════════════
-    function hlWorkspace(sel) {      // Hyprland 0.55+ (Lua) workspace switch
+    function hlWorkspace(sel) {
+        if (hub && hub.comp) {
+            if (hub.comp.isNiri) {
+                // sel is workspace id; look up its idx for niri msg action focus-workspace
+                var ws = hub.comp.workspaces || [];
+                for (var i = 0; i < ws.length; i++) {
+                    if (ws[i].id === sel) { hub.comp.switchWorkspace(ws[i].idx); return; }
+                }
+            }
+            hub.comp.switchWorkspace(sel);
+            return;
+        }
         Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.focus({ workspace = \"" + sel + "\" })"]);
     }
-    // The counter shows the workspaces Hyprland really has (0.55+ creates and destroys them on demand), nothing more.
+    // The counter shows the workspaces the compositor really has, nothing more.
     // Set wsMin above 0 only if you want workspaces 1..wsMin to be shown even when they do not exist.
     property int wsMin: 0
     Connections {
@@ -4849,10 +4957,22 @@ Scope {
         }
     }
     readonly property var wsIds: {
-        var ids = [], vals = Hyprland.workspaces.values;
-        for (var i = 1; i <= root.wsMin; i++) ids.push(i);
-        for (var j = 0; j < vals.length; j++) {
-            var id = vals[j].id;
+        var ids = [], i, j, id;
+        for (i = 1; i <= root.wsMin; i++) ids.push(i);
+        if (hub && hub.comp && hub.comp.isNiri) {
+            var nvals = hub.comp.workspaces || [];
+            for (j = 0; j < nvals.length; j++) {
+                id = nvals[j].id;
+                if (id > 0 && ids.indexOf(id) < 0) ids.push(id);
+            }
+            if (hub.comp.focusedWorkspaceId > 0 && ids.indexOf(hub.comp.focusedWorkspaceId) < 0) ids.push(hub.comp.focusedWorkspaceId);
+            if (ids.length === 0) ids.push(1);
+            ids.sort(function (a, b) { return a - b; });
+            return ids;
+        }
+        var vals = Hyprland.workspaces.values;
+        for (j = 0; j < vals.length; j++) {
+            id = vals[j].id;
             if (id > 0 && ids.indexOf(id) < 0) ids.push(id);
         }
         var fw = Hyprland.focusedWorkspace;
@@ -4862,6 +4982,11 @@ Scope {
         return ids;
     }
     function wsOccupied(id) {
+        if (hub && hub.comp && hub.comp.isNiri) {
+            var cl = hub.comp.glassClients || [];
+            for (var c = 0; c < cl.length; c++) if (cl[c].workspace && cl[c].workspace.id === id) return true;
+            return false;
+        }
         var vals = Hyprland.workspaces.values;
         for (var i = 0; i < vals.length; i++) if (vals[i].id === id) return (vals[i].toplevels ? vals[i].toplevels.values.length : 0) > 0;
         return false;
@@ -4937,6 +5062,11 @@ Scope {
             var t = root.swPending;
             root.swPending = null;
             if (!t) return;
+            if (root.hub && root.hub.comp && root.hub.comp.isNiri) {
+                if (t.addr !== "") root.hub.comp.focusWindow(t.addr);
+                else if (t.ws > 0) root.hub.comp.switchWorkspace(t.ws);
+                return;
+            }
             // Hyprland 0.55+ is Lua: `hyprctl dispatch` takes a Lua expression, the old "focuswindow ..." strings fail.
             var lua = "";
             if (t.ws > 0) lua += "hl.dispatch(hl.dsp.focus({ workspace = \"" + t.ws + "\" })); ";
@@ -4951,6 +5081,25 @@ Scope {
         var a = root.swApps[root.swIndex];
         root.swOpen = false;
         if (!a || !a.win) return;
+        if (root.hub && root.hub.comp && root.hub.comp.isNiri) {
+            var ncl = root.hub.comp.glassClients || [];
+            var naddr = "", nws = 0;
+            var ncls = (a.cls || a.appId || "").toLowerCase(), nttl = a.win.title || "";
+            for (var ni = 0; ni < ncl.length; ni++) {
+                if ((ncl[ni]["class"] || "").toLowerCase() === ncls && (ncl[ni].title || "") === nttl) {
+                    naddr = String(ncl[ni].address);
+                    nws = ncl[ni].workspace ? ncl[ni].workspace.id : 0;
+                    break;
+                }
+            }
+            if (naddr === "") {
+                try { a.win.activate(); } catch (e3) {}
+                return;
+            }
+            root.swPending = { addr: naddr, ws: nws, cls: (a.cls || a.appId || "").replace(/[\\"']/g, "") };
+            swFocusTimer.restart();
+            return;
+        }
         try { Hyprland.refreshToplevels(); } catch (e) {}
         var ts = Hyprland.toplevels.values, hit = null, i;
         for (i = 0; i < ts.length; i++) if (ts[i].wayland === a.win) { hit = ts[i]; break; }
@@ -5064,7 +5213,7 @@ Scope {
                 property var trayItem: null         // SystemTrayItem whose menu is open in the tray popover
                 property var trayStack: []          // submenu path (QsMenuEntry objects) inside that menu
                 Timer { interval: 1500; repeat: true; running: ui.pop === "vol"; onTriggered: root.audioTick++ }
-                readonly property bool toastScreen: Quickshell.screens.length === 1 || (Hyprland.focusedMonitor !== null && Hyprland.focusedMonitor.name === win.modelData.name)
+                readonly property bool toastScreen: Quickshell.screens.length === 1 || (root.hub && root.hub.comp && root.hub.comp.isNiri ? (root.hub.comp.focusedMonitorName === win.modelData.name) : (Hyprland.focusedMonitor !== null && Hyprland.focusedMonitor.name === win.modelData.name))
                 // the Control Center IPC: the focused screen opens it
                 Connections {
                     target: root
@@ -5251,8 +5400,8 @@ Scope {
                 Connections {
                     target: root
                     function onSpotRequestChanged() {
-                        var fm = Hyprland.focusedMonitor;
-                        if (!(!fm || fm.name === win.modelData.name || Quickshell.screens.length === 1)) return;
+                        var fmName = (root.hub && root.hub.comp && root.hub.comp.isNiri) ? root.hub.comp.focusedMonitorName : (Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : "");
+                        if (!(fmName === "" || fmName === win.modelData.name || Quickshell.screens.length === 1)) return;
                         var want = root.spotWant;
                         if (ui.pop === "spot") {
                             if (want === "home" || want === ui.spMode) ui.pop = "";    // same key again closes it
@@ -5843,8 +5992,8 @@ Scope {
                         transformOrigin: Item.Center
                         scale: root.barWidgetScale
                         spacing: 0
-                        readonly property var mon: Hyprland.monitorFor(perScreen.modelData)
-                        readonly property int activeId: mon && mon.activeWorkspace ? mon.activeWorkspace.id : (Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : -1)
+                        readonly property var mon: (root.hub && root.hub.comp) ? root.hub.comp.monitorForScreen(perScreen.modelData) : Hyprland.monitorFor(perScreen.modelData)
+                        readonly property int activeId: mon && mon.activeWorkspace ? mon.activeWorkspace.id : ((root.hub && root.hub.comp && root.hub.comp.isNiri) ? root.hub.comp.focusedWorkspaceId : (Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : -1))
                         Repeater {
                             model: root.wsIds
                             delegate: Item {

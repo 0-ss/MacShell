@@ -31,6 +31,29 @@ ShellRoot {
     Scope {
         id: sharedHub
 
+        Compositor {
+            id: compositor
+            onWindowChurn: { sharedHub.churn = true; churnRelease.restart(); tlDebounce.restart(); }
+            onWindowClosed: addr => {
+                var cw = {}, a = String(addr).replace(/^0x/, "");
+                for (var k in sharedHub.closingWins) cw[k] = true;
+                cw[a] = true;
+                sharedHub.closingWins = cw;
+                closingForget.restart();
+            }
+            onWorkspaceChanged: wpKick.restart()
+            onGeometryChanged: {
+                if (compositor.isNiri) {
+                    sharedHub.monData = compositor.monData;
+                    sharedHub.glassClients = compositor.glassClients;
+                    sharedHub.geoHot = true;
+                    geoCool.restart();
+                    tlDebounce.restart();
+                }
+            }
+        }
+        readonly property alias comp: compositor
+
         property var monData: []
         property var glassClients: []
         property var wallpaperMap: ({})
@@ -137,8 +160,14 @@ ShellRoot {
         }
         // forget admission records of windows that no longer exist (the table grew by one entry per window ever opened)
         function tlPrune() {
-            var ts = Hyprland.toplevels.values, live = {}, k;
-            for (var i = 0; i < ts.length; i++) live[ts[i].address] = true;
+            var live = {}, k, i;
+            if (compositor.isNiri) {
+                var cl = compositor.glassClients || [];
+                for (i = 0; i < cl.length; i++) live[String(cl[i].address)] = true;
+            } else {
+                var ts = Hyprland.toplevels.values;
+                for (i = 0; i < ts.length; i++) live[ts[i].address] = true;
+            }
             for (k in tlState.ready) if (!live[k]) delete tlState.ready[k];
         }
 
@@ -212,35 +241,41 @@ ShellRoot {
         // Windows are admitted the moment Hyprland first lists them (not the first time their workspace becomes visible), so switching to a
         // workspace whose windows are already open captures them AT ONCE instead of after the 0.2 s "young window" delay.
         function tlSeed() {
-            var ts = Hyprland.toplevels.values, st = tlState, now = Date.now();
-            for (var i = 0; i < ts.length; i++) {
-                var a = ts[i].address;
+            var st = tlState, now = Date.now(), i, a;
+            if (compositor.isNiri) {
+                var cl = compositor.glassClients || [];
+                for (i = 0; i < cl.length; i++) {
+                    a = String(cl[i].address);
+                    if (st.ready[a] === undefined) { st.ready[a] = Math.max(now + 100, st.last + 70); st.last = st.ready[a]; }
+                }
+                return;
+            }
+            var ts = Hyprland.toplevels.values;
+            for (i = 0; i < ts.length; i++) {
+                a = ts[i].address;
                 if (st.ready[a] === undefined) { st.ready[a] = Math.max(now + 100, st.last + 70); st.last = st.ready[a]; }
             }
         }
         function tlFor(addr) {
             var a = String(addr).replace(/^0x/, "");
-            var ts = Hyprland.toplevels.values;
-            for (var i = 0; i < ts.length; i++) {
-                if (ts[i].address !== a) continue;
-                var st = tlState, now = Date.now();
-                if (st.ready[a] === undefined) {
-                    st.ready[a] = Math.max(now + 100, st.last + 70);
-                    st.last = st.ready[a];
-                }
-                if (st.ready[a] > now) {
-                    if (st.next === 0 || st.ready[a] < st.next) { st.next = st.ready[a]; Qt.callLater(tlArm); }
-                    return null;
-                }
-                return ts[i].wayland;
+            var tl = compositor.toplevelFor(a);
+            if (!tl) return null;
+            var st = tlState, now = Date.now();
+            if (st.ready[a] === undefined) {
+                st.ready[a] = Math.max(now + 100, st.last + 70);
+                st.last = st.ready[a];
             }
-            return null;
+            if (st.ready[a] > now) {
+                if (st.next === 0 || st.ready[a] < st.next) { st.next = st.ready[a]; Qt.callLater(tlArm); }
+                return null;
+            }
+            return tl;
         }
-        // Fallback path (hyprctl, three processes per poll). Only used while the fast path below is not available.
+        // Fallback path (hyprctl, three processes per poll). Only used on Hyprland while the fast path below is not available.
         Timer {
             interval: sharedHub.geoHot ? 90 : 250
             repeat: true
-            running: (sharedHub.barWantsGeo || sharedHub.dockWantsGeo) && !sharedHub.ipcOk
+            running: compositor.isHyprland && (sharedHub.barWantsGeo || sharedHub.dockWantsGeo) && !sharedHub.ipcOk
             triggeredOnStart: true
             onTriggered: if (!geoProc.running) geoProc.running = true
         }
@@ -252,6 +287,7 @@ ShellRoot {
         property bool ipcBroken: false
         property int monTick: 0
         function ipcPoll() {
+            if (!compositor.isHyprland) return;
             var ts, ms, i, o, m, cl = [], mo = [];
             try {
                 ts = Hyprland.toplevels.values;
@@ -291,6 +327,7 @@ ShellRoot {
         // while Hyprland settles, even when nothing is polling at the time. Forgets the last fingerprint so the result is always applied.
         function kickGeo() {
             geoLast = ""; geoHot = true; geoCool.restart(); tlDebounce.restart();
+            if (compositor.isNiri) { compositor.refreshOutputs(); return; }
             kickPass = 0; kickT.restart();
         }
         property int kickPass: 0
@@ -307,7 +344,7 @@ ShellRoot {
             // fast (60 Hz) for 1.5 s after any window event, otherwise a relaxed 2.5 Hz check (idle CPU)
             interval: sharedHub.geoHot ? 16 : 400
             repeat: true
-            running: (sharedHub.barWantsGeo || sharedHub.dockWantsGeo) && !sharedHub.ipcBroken
+            running: compositor.isHyprland && (sharedHub.barWantsGeo || sharedHub.dockWantsGeo) && !sharedHub.ipcBroken
             triggeredOnStart: true
             onTriggered: sharedHub.ipcPoll()
         }

@@ -749,8 +749,12 @@ check_deps() {
     return 0
 }
 
-# MacShell needs Hyprland 0.55+ (Lua config). Only a warning: the version can be unreadable outside a session.
+# MacShell needs Hyprland 0.55+ (Lua config) or Niri. Only a warning: the version can be unreadable outside a session.
 check_hyprland_version() {
+    if [ -n "${NIRI_SOCKET:-}" ] || [ "${XDG_CURRENT_DESKTOP:-}" = "niri" ]; then
+        ok "Niri session detected"
+        return 0
+    fi
     local v="" maj min
     if have hyprctl; then v=$(hyprctl version 2>/dev/null | grep -oE 'v?[0-9]+\.[0-9]+(\.[0-9]+)?' | head -n1 || true); fi
     [ -n "$v" ] || { have Hyprland && v=$(Hyprland --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -n1 || true); }
@@ -1481,8 +1485,13 @@ fi
 
 # ── environment: the variables Qt and Quickshell need, whatever started this script ──
 export XDG_SESSION_TYPE="${XDG_SESSION_TYPE:-wayland}"
-export XDG_CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-Hyprland}"
-export XDG_SESSION_DESKTOP="${XDG_SESSION_DESKTOP:-Hyprland}"
+if [ -n "${NIRI_SOCKET:-}" ]; then
+    export XDG_CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-niri}"
+    export XDG_SESSION_DESKTOP="${XDG_SESSION_DESKTOP:-niri}"
+else
+    export XDG_CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-Hyprland}"
+    export XDG_SESSION_DESKTOP="${XDG_SESSION_DESKTOP:-Hyprland}"
+fi
 export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-wayland}"
 # graphics settings this script picked by itself after crashes (lowest priority), then your own settings, which win
 if [ -f "$AUTO" ]; then set -a; . "$AUTO"; set +a; fi
@@ -1833,6 +1842,19 @@ lua_block() { # lua_block <with-rules 0|1>
 
 add_autostart() {
     [ "$SKIP_AUTOSTART" = 1 ] && return 0
+    if [ -n "${NIRI_SOCKET:-}" ] || [ "${XDG_CURRENT_DESKTOP:-}" = "niri" ]; then
+        step "Niri autostart"
+        local niri_dir="${XDG_CONFIG_HOME:-$HOME/.config}/niri"
+        mkdir -p "$niri_dir"
+        if [ -f "$SRC_DIR/niri-macshell/macshell.kdl" ]; then
+            cp -f "$SRC_DIR/niri-macshell/macshell.kdl" "$niri_dir/macshell.kdl"
+            ok "Niri config snippet -> $niri_dir/macshell.kdl"
+            if [ -f "$niri_dir/config.kdl" ] && ! grep -qF 'macshell.kdl' "$niri_dir/config.kdl"; then
+                say "    Add  include \"macshell.kdl\"  to $niri_dir/config.kdl to enable autostart and keybinds."
+            fi
+        fi
+        return 0
+    fi
     step "Hyprland autostart"
     local conf="$HYPR_DIR/hyprland.conf" lua="$HYPR_DIR/hyprland.lua" rules=0
     if [ -f "$lua" ]; then

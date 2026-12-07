@@ -39,9 +39,22 @@ ShellRoot {
     }
 
     // the monitor that was focused when the lock started gets the full layout
+    readonly property bool isNiri: (Quickshell.env("NIRI_SOCKET") || "") !== ""
     property string primary: ""
+    Process {
+        id: niriPrimaryProc
+        command: ["sh", "-c", "niri msg -j focused-output 2>/dev/null | jq -r '.name // empty'"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                var n = text.trim();
+                if (root.primary === "" && n !== "") root.primary = n;
+            }
+        }
+    }
     function pickPrimary() {
-        if (primary === "" && Hyprland.focusedMonitor) primary = Hyprland.focusedMonitor.name;
+        if (primary !== "") return;
+        if (isNiri) { if (!niriPrimaryProc.running) niriPrimaryProc.running = true; }
+        else if (Hyprland.focusedMonitor) primary = Hyprland.focusedMonitor.name;
     }
     Component.onCompleted: pickPrimary()
     // Hyprland's state arrives a moment after startup; only fall back to the first screen if it never does
@@ -115,8 +128,10 @@ ShellRoot {
     Process {
         id: capsProc
         // Hyprland's own state, not the LEDs (a virtual keyboard such as GPU Screen Recorder's can leave the LEDs lit).
-        // Caps Lock lives per keyboard in Hyprland; the one you typed on last is "main" and its state is what applies
-        command: ["sh", "-c", "hyprctl devices -j 2>/dev/null | jq -r '[.keyboards[] | select(.main) | .capsLock] | any'"]
+        // On Niri, fall back to sysfs capslock LED brightness.
+        command: root.isNiri
+            ? ["sh", "-c", "grep -q '^1$' /sys/class/leds/*capslock*/brightness 2>/dev/null && echo true || echo false"]
+            : ["sh", "-c", "hyprctl devices -j 2>/dev/null | jq -r '[.keyboards[] | select(.main) | .capsLock] | any'"]
         stdout: StdioCollector {
             onStreamFinished: lockState.capsLock = text.trim() === "true"
         }

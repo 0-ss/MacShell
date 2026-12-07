@@ -146,7 +146,7 @@ Scope {
                               bh: barH, atX: a.x, atY: a.inset ? a.y : a.y + barH, monX: a.m.x, monY: a.m.y, winW: a.c.size[0] };
                 if (!order[a.m.name]) order[a.m.name] = [];
                 order[a.m.name].push(addr);
-                if (!applied[addr]) {
+                if (!applied[addr] && (!hub || !hub.comp || hub.comp.isHyprland)) {
                     applied[addr] = true;
                     Hyprland.dispatch('hl.dsp.window.set_prop({ prop = "border_size", value = "0", ' + sel(addr) + ' })');
                     Hyprland.dispatch('hl.dsp.window.set_prop({ prop = "rounding", value = "' + radius + '", ' + sel(addr) + ' })');
@@ -163,6 +163,7 @@ Scope {
 
     // give the windows back their own border / corners (decoration switched off, or the radius changed)
     function restoreProps() {
+        if (hub && hub.comp && !hub.comp.isHyprland) { applied = ({}); return; }
         for (var addr in applied) {
             Hyprland.dispatch('hl.dsp.window.set_prop({ prop = "border_size", value = "unset", ' + sel(addr) + ' })');
             Hyprland.dispatch('hl.dsp.window.set_prop({ prop = "rounding", value = "unset", ' + sel(addr) + ' })');
@@ -172,19 +173,37 @@ Scope {
     }
 
     // ── window actions ──
-    function focusWin(addr) { Hyprland.dispatch('hl.dsp.focus({ ' + sel(addr) + ' })'); }
+    function focusWin(addr) {
+        if (hub && hub.comp) hub.comp.focusWindow(addr);
+        else Hyprland.dispatch('hl.dsp.focus({ ' + sel(addr) + ' })');
+    }
     function closeWin(addr) {
-        var go = function () { Hyprland.dispatch('hl.dsp.window.close({ ' + sel(addr) + ' })'); };
+        var go = function () {
+            if (hub && hub.comp) hub.comp.closeWindow(addr);
+            else Hyprland.dispatch('hl.dsp.window.close({ ' + sel(addr) + ' })');
+        };
         if (hub && hub.closeQuietly) hub.closeQuietly(go); else go();     // live captures pause for a moment first (no frame in flight when the window goes)
     }
-    function minimizeWin(addr) { Hyprland.dispatch('hl.dsp.window.move({ workspace = "special:minimized", follow = false, ' + sel(addr) + ' })'); }
+    function minimizeWin(addr) {
+        if (hub && hub.comp) hub.comp.minimizeWindow(addr);
+        else Hyprland.dispatch('hl.dsp.window.move({ workspace = "special:minimized", follow = false, ' + sel(addr) + ' })');
+    }
     function zoomWin(addr, alt) {
-        if (alt) Hyprland.dispatch('hl.dsp.window.fullscreen({ mode = "maximized", action = "toggle", ' + sel(addr) + ' })');
+        if (hub && hub.comp) hub.comp.zoomWindow(addr, !!alt);
+        else if (alt) Hyprland.dispatch('hl.dsp.window.fullscreen({ mode = "maximized", action = "toggle", ' + sel(addr) + ' })');
         else Hyprland.dispatch('hl.dsp.window.fullscreen_state({ internal = 2, client = 0, ' + sel(addr) + ' })');
     }
-    function maximizeToggle(addr) { Hyprland.dispatch('hl.dsp.window.fullscreen({ mode = "maximized", action = "toggle", ' + sel(addr) + ' })'); }
-    function floatWin(addr) { Hyprland.dispatch('hl.dsp.window.float({ action = "enable", ' + sel(addr) + ' })'); }
-    function moveWin(addr, x, y) { Hyprland.dispatch('hl.dsp.window.move({ x = ' + Math.round(x) + ', y = ' + Math.round(y) + ', "exact", ' + sel(addr) + ' })'); }
+    function maximizeToggle(addr) {
+        if (hub && hub.comp) hub.comp.zoomWindow(addr, true);
+        else Hyprland.dispatch('hl.dsp.window.fullscreen({ mode = "maximized", action = "toggle", ' + sel(addr) + ' })');
+    }
+    function floatWin(addr) {
+        if (hub && hub.comp && hub.comp.isNiri) Quickshell.execDetached(["sh", "-c", "niri msg action focus-window --id \"$1\" && niri msg action move-window-to-floating", "sh", String(addr)]);
+        else Hyprland.dispatch('hl.dsp.window.float({ action = "enable", ' + sel(addr) + ' })');
+    }
+    function moveWin(addr, x, y) {
+        if (hub && hub.comp && hub.comp.isHyprland) Hyprland.dispatch('hl.dsp.window.move({ x = ' + Math.round(x) + ', y = ' + Math.round(y) + ', "exact", ' + sel(addr) + ' })');
+    }
 
     // one layer surface per monitor
     Variants {
