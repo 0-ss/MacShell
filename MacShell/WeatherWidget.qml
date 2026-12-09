@@ -20,6 +20,7 @@ Item {
     property string size: "small"
     property real scaleF: 1.0
     property string fam: "Open Runde"
+    property string screenName: ""
     property real screenX: x
     property real screenY: y
 
@@ -181,6 +182,7 @@ Item {
                     video: w.wallVideo
                     live: w.wallVideo !== ""
                     paused: w.wallPaused
+                    screenName: w.screenName; syncOn: w.wallVideo !== ""
                 }
             }
             ShaderEffectSource {
