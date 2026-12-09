@@ -18,6 +18,7 @@ Item {
     // shows and every second after, and seek when they are >150 ms apart. Otherwise the copy resumes wherever Qt stalled it.
     property string screenName: ""
     property bool syncOn: false
+    property var syncFrom: null      // a MediaPlayer in this process playing the same file: follow it instead of mpvpaper
     readonly property bool active: live && video !== ""
 
     Loader {
@@ -58,8 +59,22 @@ Item {
             }
             Timer {
                 interval: 1000; repeat: true; triggeredOnStart: true
-                running: lw.syncOn && lw.screenName !== "" && box.run && mp.hasVideo
+                running: lw.syncOn && !lw.syncFrom && lw.screenName !== "" && box.run && mp.hasVideo
                 onTriggered: { if (syncProc.running) return; syncProc.asked = Date.now(); syncProc.running = true; }
+            }
+            // same-process sync: lined up when the video is up and afterwards only if it really drifted (> 200 ms). A seek in the
+            // full-size file restarts decoding from a keyframe, so this happens at most a few times per opening
+            property int fixes: 0
+            Timer {
+                interval: 1000; repeat: true; triggeredOnStart: true
+                running: !!lw.syncFrom && box.run && mp.hasVideo && box.fixes < 4
+                onTriggered: {
+                    var src = lw.syncFrom, dur = mp.duration;
+                    if (!src || dur <= 0 || Math.abs(src.duration - dur) > 100) return;
+                    var d = src.position - mp.position;
+                    if (d > dur / 2) d -= dur; else if (d < -dur / 2) d += dur;
+                    if (Math.abs(d) > 200) { box.fixes++; mp.position = (src.position + 120) % dur; }
+                }
             }
             VideoOutput {
                 id: vo

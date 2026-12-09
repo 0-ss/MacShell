@@ -16,6 +16,8 @@ Item {
     property string sname: ""            // screen name
     property real sw: 1920
     property real sh: 1080
+    // full-resolution glass: the wallpaper video, only when it is in this same window (the menus mirror these widgets in theirs)
+    readonly property Item ownWall: (host.wallItem && host.wallItem.Window.window === v.Window.window) ? host.wallItem : null
         Component {
             id: weatherVisual
             WeatherWidget {
@@ -23,7 +25,7 @@ Item {
                 style: wstyle
                 size: wsize
                 fam: host.fontFamily
-                screenX: v.sx; screenY: v.sy; screenName: v.sname
+                screenX: v.sx; screenY: v.sy; screenName: v.sname; wallItem: v.ownWall
                 city: host.wxCity
                 located: host.wxLocated
                 hasData: host.wxReady
@@ -61,7 +63,7 @@ Item {
                 size: wsize
                 mode: wmode
                 fam: host.fontFamily
-                screenX: v.sx; screenY: v.sy; screenName: v.sname
+                screenX: v.sx; screenY: v.sy; screenName: v.sname; wallItem: v.ownWall
                 weekStart: 0
                 glassReady: host.glassState === "ready"
                 shaderUrl: "file://" + host.glassShaderOut
@@ -89,7 +91,7 @@ Item {
                 size: wsize
                 fam: host.fontFamily
                 boldFam: host.boldFontFamily
-                screenX: v.sx; screenY: v.sy; screenName: v.sname
+                screenX: v.sx; screenY: v.sy; screenName: v.sname; wallItem: v.ownWall
                 glassReady: host.glassState === "ready"
                 shaderUrl: "file://" + host.glassShaderOut
                 wallUrl: host.fileUrl(host.wallpaperFor(v.sname))
@@ -117,7 +119,7 @@ Item {
                 size: wsize
                 contentScale: host.playerScale
                 fam: host.fontFamily
-                screenX: v.sx; screenY: v.sy; screenName: v.sname
+                screenX: v.sx; screenY: v.sy; screenName: v.sname; wallItem: v.ownWall
                 hasPlayer: host.player !== null
                 title: host.player ? host.player.trackTitle : ""
                 artist: host.player ? host.player.trackArtist : ""
