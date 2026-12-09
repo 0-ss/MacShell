@@ -165,6 +165,7 @@ and more files...
 | Brightness | `brightnessctl` |
 | Wi-Fi / VPN / Ethernet | NetworkManager (`nmcli`); fallback editor `nm-connection-editor` or `nmtui` |
 | Bluetooth | `bluez` (`bluetoothctl`) **and the `bluetooth` service running** (`sudo systemctl enable --now bluetooth`; the installer offers to do this), `rfkill` (util-linux) to un-block the adapter |
+| AirPods menu (battery, Noise Control, Conversation Awareness) | [LibrePods](https://github.com/librepods-org/librepods) Linux rewrite with its IPC socket ([PR #934](https://github.com/librepods-org/librepods/pull/934)); the headphones icon appears only while LibrePods runs and knows your AirPods, and replaces LibrePods' own tray icon. Toggle: Settings → Top Bar Widgets → *AirPods (with LibrePods)* |
 | Audio device routing | `wpctl` (WirePlumber) or `pactl` |
 | Privacy indicators | PipeWire (`pw-dump`) |
 | Keep Awake | `systemd-inhibit` |
@@ -348,6 +349,7 @@ Also make sure **blur is enabled** in your Hyprland `decoration` settings, or th
 | `settings` | `open` (works even if both the bar and the Dock are disabled) |
 | `widgets` | `refresh` (re-fetch the weather), `edit true\|false` (move / remove desktop widgets) |
 | `glass` | `captures true\|false` (window previews on/off, same as Settings → Dock Behavior → *Live window capture*) |
+| `airpods` | `toggle` (open / close the AirPods menu) |
 
 ## MacLock
 

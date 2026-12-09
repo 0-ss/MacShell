@@ -403,6 +403,10 @@ ShellRoot {
         function close(): void { aboutApp.close(); }
         function toggle(): void { aboutApp.toggle(); }
     }
+    IpcHandler {   // qs -c MacShell ipc call airpods toggle
+        target: "airpods"
+        function toggle(): void { macBar.podsPopRequest(); }
+    }
     IpcHandler {
         target: "notifications"
         function open(): void { macBar.notifPopRequest(true); }
