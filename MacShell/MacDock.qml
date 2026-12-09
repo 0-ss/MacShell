@@ -1832,6 +1832,10 @@ Scope {
                         SSwitch { t: pal; checked: root.bar ? root.bar.barWidgetEnabled("wifi") : true; onToggled: v => { if (root.bar) root.bar.setBarWidget("wifi", v); } }
                     }
                     SRow {
+                        t: pal; title: I18n.tr("AirPods (with LibrePods)")
+                        SSwitch { t: pal; checked: root.bar ? root.bar.showAirPods : true; onToggled: v => { if (root.bar) root.bar.showAirPods = v; } }
+                    }
+                    SRow {
                         t: pal; title: I18n.tr("Spotlight search")
                         SSwitch { t: pal; checked: root.bar ? root.bar.showSearch : true; onToggled: v => { if (root.bar) root.bar.showSearch = v; } }
                     }
