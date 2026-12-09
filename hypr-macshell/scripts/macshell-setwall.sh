@@ -3,6 +3,12 @@
 #   macshell-setwall.sh <file>        apply it
 #   macshell-setwall.sh --restore     re-apply the saved animated wallpaper at login (no-op if none)
 #   macshell-setwall.sh --prepare <video>   only build the cached files (thumbnail frame + optimized copy)
+# A wallpaper for ONE monitor, on top of the all-monitor one (the picker's Left / Right):
+#   macshell-setwall.sh --output <OUTPUT> <file>   set it (prints the still image)
+#   macshell-setwall.sh --outputs-clear            drop every per-monitor wallpaper (the all-monitor one covers them again)
+#   macshell-setwall.sh --outputs-restore          put them back (at login, and after the all-monitor wallpaper was set)
+#   macshell-setwall.sh --outputs-list             "<OUTPUT>\t<still image>" per monitor that has its own (for the glass)
+#   State: ~/.config/macshell/wall-out/<OUTPUT> = the chosen file, <OUTPUT>.still = its picture / video frame.
 # Prints the still image the Liquid Glass should refract (the picture itself, or a frame grabbed from the video).
 # The current animated wallpaper is remembered in ~/.config/macshell/wallpaper-video (MacLock reads it too).
 #
@@ -108,10 +114,12 @@ start_video() {
         for out in "$@"; do
             (
                 fails=0
-                while [ "$(cat "$state" 2>/dev/null)" = "$src" ] && [ "$fails" -lt 5 ]; do
+                own="$HOME/.config/macshell/wall-out/$out"      # this monitor has its own wallpaper: leave it alone
+                while [ "$(cat "$state" 2>/dev/null)" = "$src" ] && [ "$fails" -lt 5 ] && [ ! -e "$own" ]; do
                     t=$(date +%s)
                     mpvpaper -o "$opts input-ipc-server=$run/macshell-mpv-$out.sock" "$out" "$play" >/dev/null 2>&1 </dev/null
                     [ "$(cat "$state" 2>/dev/null)" = "$src" ] || exit 0
+                    [ -e "$own" ] && exit 0
                     [ $(( $(date +%s) - t )) -lt 10 ] && fails=$((fails + 1)) || fails=0
                     sleep 1
                 done
@@ -120,6 +128,70 @@ start_video() {
         wait
     ' wallsup "$src" "$play" "$state" "$MPV_OPTS" "$supfile" "$run" $outs >/dev/null 2>&1 </dev/null &
 }
+
+# ── one monitor's own wallpaper ──
+wodir="$HOME/.config/macshell/wall-out"
+out_stop() {     # this monitor's video only: its supervisor, then any mpvpaper on its socket
+    pf="$cache/wallsup-$1.pid"
+    if [ -f "$pf" ]; then g=$(cat "$pf" 2>/dev/null); case "$g" in ""|*[!0-9]*) ;; *) kill -TERM -- "-$g" 2>/dev/null ;; esac; rm -f "$pf"; fi
+    pkill -CONT -f "macshell-mpv-$1\.sock" 2>/dev/null
+    pkill -TERM -f "macshell-mpv-$1\.sock" 2>/dev/null
+    for i in 1 2 3 4 5; do pgrep -f "macshell-mpv-$1\.sock" >/dev/null || break; sleep 0.1; done
+    pkill -KILL -f "macshell-mpv-$1\.sock" 2>/dev/null
+}
+out_sup_alive() { g=$(cat "$cache/wallsup-$1.pid" 2>/dev/null); case "$g" in ""|*[!0-9]*) return 1 ;; esac; kill -0 -- "-$g" 2>/dev/null; }
+out_start() {    # supervised mpvpaper on one monitor, for as long as this file is that monitor's wallpaper
+    run="${XDG_RUNTIME_DIR:-/tmp}"
+    setsid sh -c '
+        echo $$ > "$1"; own="$2"; src="$3"; play="$4"; opts="$5"; sock="$6"; out="$7"; fails=0
+        while [ "$(cat "$own" 2>/dev/null)" = "$src" ] && [ "$fails" -lt 5 ]; do
+            t=$(date +%s)
+            mpvpaper -o "$opts input-ipc-server=$sock" "$out" "$play" >/dev/null 2>&1 </dev/null
+            [ "$(cat "$own" 2>/dev/null)" = "$src" ] || exit 0
+            [ $(( $(date +%s) - t )) -lt 10 ] && fails=$((fails + 1)) || fails=0
+            sleep 1
+        done
+    ' wallsup-out "$cache/wallsup-$1.pid" "$wodir/$1" "$2" "$3" "$MPV_OPTS" "$run/macshell-mpv-$1.sock" "$1" >/dev/null 2>&1 </dev/null &
+}
+out_apply() {    # $1 output, $2 file, $3 = "restore": keep a video that is still running
+    o="$1"; f="$2"
+    if is_video "$f"; then
+        still=$(frame_for "$f")
+        printf '%s\n' "$still" > "$wodir/$o.still"
+        awww_ready && [ -s "$still" ] && awww img -o "$o" "$still" --transition-type grow --transition-duration 0.8 >/dev/null 2>&1
+        printf '%s\n' "$still"
+        [ "$3" = restore ] && out_sup_alive "$o" && return
+        (
+            play=$(anim_for "$f")
+            [ "$(cat "$wodir/$o" 2>/dev/null)" = "$f" ] || exit 0          # another wallpaper was picked meanwhile
+            out_stop "$o"
+            out_start "$o" "$f" "$play"
+        ) >/dev/null 2>&1 </dev/null &
+    else
+        out_stop "$o"
+        printf '%s\n' "$f" > "$wodir/$o.still"
+        awww_ready && awww img -o "$o" "$f" --transition-type grow --transition-duration 0.9 >/dev/null 2>&1
+        printf '%s\n' "$f"
+    fi
+}
+out_list() { for p in "$wodir"/*; do [ -f "$p" ] || continue; case "$p" in *.still) continue ;; esac; basename "$p"; done; }
+
+case "$1" in
+    --output)
+        o="$2"; f="$3"
+        [ -f "$f" ] || { echo "no such file: $f" >&2; exit 1; }
+        hyprctl -j monitors 2>/dev/null | jq -e --arg o "$o" 'any(.[]; .name == $o)' >/dev/null || { echo "no such monitor: $o" >&2; exit 1; }
+        mkdir -p "$wodir"
+        printf '%s\n' "$f" > "$wodir/$o"      # first, so the all-monitor supervisor stands down on this monitor
+        out_apply "$o" "$f"; exit 0 ;;
+    --outputs-clear)
+        for o in $(out_list); do rm -f "$wodir/$o" "$wodir/$o.still"; out_stop "$o"; done
+        exit 0 ;;   # the caller sets the all-monitor wallpaper right after, which covers these monitors again
+    --outputs-restore)
+        for o in $(out_list); do f=$(cat "$wodir/$o"); [ -f "$f" ] && out_apply "$o" "$f" restore >/dev/null; done; exit 0 ;;
+    --outputs-list)
+        for o in $(out_list); do printf '%s\t%s\n' "$o" "$(cat "$wodir/$o.still" 2>/dev/null)"; done; exit 0 ;;
+esac
 
 case "$1" in
     --prepare) [ -f "$2" ] && is_video "$2" && { preview_for "$2"; frame_for "$2" >/dev/null; a=$(anim_for "$2"); glass_for "$a" >/dev/null; }; exit 0 ;;

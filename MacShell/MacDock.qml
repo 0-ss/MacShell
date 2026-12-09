@@ -4842,7 +4842,8 @@ Scope {
     Binding { target: root.hub; property: "dockWantsWallpaper"; value: root.liquidActive }
     onWallpaperMapChanged: console.log("[macdock-glass] wallpaper sources:", JSON.stringify(wallpaperMap))
     function wallpaperFor(screenName) {
-        var p = wallpaperPath !== "" ? wallpaperPath
+        var p = (hub && hub.wallOverride && hub.wallOverride[screenName]) ? hub.wallOverride[screenName]
+              : wallpaperPath !== "" ? wallpaperPath
               : (wallpaperMap["wallpaper.monitors." + screenName] || wallpaperMap["wallpaper.last"]
                  || wallpaperMap["wallpaper.default"] || "");
         if (p.indexOf("~/") === 0) p = Quickshell.env("HOME") + p.substring(1);
