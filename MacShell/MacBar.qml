@@ -4270,7 +4270,8 @@ Scope {
     readonly property var wallpaperMap: hub ? hub.wallpaperMap : ({})
     Binding { target: root.hub; property: "barWantsWallpaper"; value: root.liquidActive }
     function wallpaperFor(screenName) {
-        var p = wallpaperPath !== "" ? wallpaperPath
+        var p = (hub && hub.wallOverride && hub.wallOverride[screenName]) ? hub.wallOverride[screenName]
+              : wallpaperPath !== "" ? wallpaperPath
               : (wallpaperMap["wallpaper.monitors." + screenName] || wallpaperMap["wallpaper.last"]
                  || wallpaperMap["wallpaper.default"] || "");
         if (p.indexOf("~/") === 0) p = Quickshell.env("HOME") + p.substring(1);
@@ -4650,6 +4651,39 @@ Scope {
     }
     function wpIsVideo(p) { return /[.](mp4|webm|mkv|mov|m4v)$/i.test(p || ""); }
     readonly property string setwallScript: Quickshell.env("HOME") + "/.config/hypr-macshell/scripts/macshell-setwall.sh"
+    // ── a wallpaper per monitor: the picker's Both / Left / Right. wpTarget "" = every monitor, else a screen name ──
+    property string wpTarget: ""
+    readonly property string wallOutClear: '"' + setwallScript + '" --outputs-clear >/dev/null 2>&1\n'   // shell snippet: drop the per-monitor ones first
+    readonly property var wpTargets: {
+        var s = [];
+        for (var i = 0; i < Quickshell.screens.length; i++) s.push(Quickshell.screens[i]);
+        if (s.length < 2) return [];
+        s.sort(function (a, b) { return a.x - b.x; });
+        var r = [{ name: "", label: I18n.tr("Both") }];
+        for (var j = 0; j < s.length; j++)
+            r.push({ name: s[j].name, label: s.length === 2 ? (j === 0 ? I18n.tr("Left") : I18n.tr("Right")) : s[j].name });
+        return r;
+    }
+    function wallOutRefresh() { if (!wallOutList.running) wallOutList.running = true; }
+    function wallOutRestore() { if (!wallOutRestoreProc.running) wallOutRestoreProc.running = true; }
+    Process {
+        id: wallOutProc
+        onExited: root.wallOutRefresh()
+        stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") console.log("[wallpaper] per-monitor error:", text.trim()) }
+    }
+    Process { id: wallOutRestoreProc; command: [root.setwallScript, "--outputs-restore"]; onExited: root.wallOutRefresh() }
+    Process {
+        id: wallOutList
+        command: [root.setwallScript, "--outputs-list"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                var m = {}, l = text.split("\n");
+                for (var i = 0; i < l.length; i++) { var k = l[i].indexOf("\t"); if (k > 0 && l[i].substring(k + 1).trim() !== "") m[l[i].substring(0, k)] = l[i].substring(k + 1).trim(); }
+                try { if (root.hub && JSON.stringify(m) !== JSON.stringify(root.hub.wallOverride)) root.hub.wallOverride = m; } catch (e) {}
+            }
+        }
+    }
+    Timer { interval: 5000; running: true; onTriggered: root.wallOutRestore() }
     // ── light / dark wallpaper pairs (macOS "Automatic / Light / Dark / Dynamic") ──
     property string wallpaperAppearance: "auto"     // auto (follows Dark Mode) | light | dark | dynamic (time of day)
     property string wpPairLight: ""
@@ -4736,13 +4770,14 @@ Scope {
     Timer { interval: 2500; running: true; onTriggered: root.wpApplyAppearance() }
 
     function wpApply(path) {
+        if (root.wpTarget !== "") { wallOutProc.command = [root.setwallScript, "--output", root.wpTarget, path]; wallOutProc.running = true; return; }
         var pair = wpPairOf(path);
         if (pair) { wpPairLight = pair.light; wpPairDark = pair.dark; root.wpAppliedPair = ""; wpApplyAppearance(); return; }
         wpPairLight = ""; wpPairDark = ""; root.wpAppliedPair = "";
         // animated wallpapers go through macshell-setwall.sh (mpvpaper for videos); pictures are always set with awww below
         if (root.wpIsVideo(path)) {
             root.wallpaperVideo = path;
-            setwallProc.command = [root.setwallScript, path];
+            setwallProc.command = ["sh", "-c", root.wallOutClear + 'exec "$1" "$2"', "sh", root.setwallScript, path];
             setwallProc.running = true;
             return;
         }
@@ -4752,7 +4787,7 @@ Scope {
         try { if (root.hub && root.hub.dock) root.hub.dock.wallpaperPath = path; } catch (e) {}
         var cmd = (root.wallpaperCmd || "").trim();
         var script = cmd !== "" ? root.stopVideoScript + "\n" + cmd.split("{}").join('"$1"') : root.awwwScript;
-        wpApplyProc.command = ["sh", "-c", script, "sh", path];
+        wpApplyProc.command = ["sh", "-c", root.wallOutClear + script, "sh", path];
         wpApplyProc.running = true;
     }
     // Wallpaper that survives a reboot: awww / mpvpaper start empty at login, so the shell puts the last choice back.
@@ -4775,6 +4810,7 @@ Scope {
     Timer { interval: 3500; running: true; onTriggered: root.wpRestore() }
     Process {
         id: setwallProc
+        onExited: root.wallOutRestore()
         stdout: StdioCollector {
             onStreamFinished: {
                 var l = text.trim().split("\n"), still = (l[l.length - 1] || "").trim();
@@ -4787,7 +4823,7 @@ Scope {
     }
     Process {
         id: wpApplyProc
-        onExited: { root.wallpaperSampleForce = true; wallpaperColorTimer.restart(); }
+        onExited: { root.wallpaperSampleForce = true; wallpaperColorTimer.restart(); root.wallOutRestore(); }
         stdout: StdioCollector { onStreamFinished: if (text.trim() !== "") console.log("[wallpaper]", text.trim()) }
         stderr: StdioCollector { onStreamFinished: if (text.trim() !== "") console.log("[wallpaper] error:", text.trim()) }
     }
@@ -9164,8 +9200,25 @@ Scope {
                             Text { anchors.centerIn: parent; text: I18n.tr("Choose\u2026"); color: pal.fg; font.family: root.fontForWeight(Font.Medium, pal.fam); font.pixelSize: 12; font.weight: Font.Medium }
                             MouseArea { id: wpChooseMa; anchors.fill: parent; hoverEnabled: true; onClicked: root.wpPickFolder() }
                         }
+                        Row {
+                            id: wpTargetRow  
+                            anchors.left: wpTitle.right; anchors.leftMargin: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 4
+                            Repeater {
+                                model: root.wpTargets
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    readonly property bool sel: root.wpTarget === modelData.name
+                                    width: wpTgtTx.implicitWidth + 20; height: 26; radius: 8
+                                    color: sel ? pal.accent : (wpTgtMa.containsMouse ? pal.btnHover : pal.btnOff)
+                                    Text { id: wpTgtTx; anchors.centerIn: parent; text: modelData.label; color: sel ? "white" : pal.fg; font.family: root.fontForWeight(Font.Medium, pal.fam); font.pixelSize: 12; font.weight: Font.Medium }
+                                    MouseArea { id: wpTgtMa; anchors.fill: parent; hoverEnabled: true; onClicked: root.wpTarget = modelData.name }
+                                }
+                            }
+                        }
                         Rectangle {
-                            anchors.left: wpTitle.right; anchors.leftMargin: 18
+                            anchors.left: wpTargetRow.right; anchors.leftMargin: 14
                             anchors.right: wpChoose.left; anchors.rightMargin: 10
                             anchors.verticalCenter: parent.verticalCenter
                             height: 30; radius: 10
