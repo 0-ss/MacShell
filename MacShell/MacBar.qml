@@ -2717,10 +2717,16 @@ Scope {
         id: brightSet
         property int pct: 50
         command: ["sh", root.brightScript, "set", String(pct)]
-        onRunningChanged: if (!running && root.brightPending >= 0) {
-            pct = Math.round(root.brightPending * 100);
+        // short pause before the next write while the slider moves, so the DDC/I2C bus is not busy non-stop
+        onRunningChanged: if (!running && root.brightPending >= 0) brightGap.restart()
+    }
+    Timer {
+        id: brightGap
+        interval: 120
+        onTriggered: if (!brightSet.running && root.brightPending >= 0) {
+            brightSet.pct = Math.round(root.brightPending * 100);
             root.brightPending = -1;
-            running = true;
+            brightSet.running = true;
         }
     }
     Timer {
@@ -2728,7 +2734,7 @@ Scope {
         interval: 40
         onTriggered: {
             var v = Math.max(1, Math.round(root.brightness * 100));
-            if (brightSet.running) root.brightPending = v / 100;
+            if (brightSet.running || brightGap.running) root.brightPending = v / 100;
             else { brightSet.pct = v; brightSet.running = true; }
         }
     }
