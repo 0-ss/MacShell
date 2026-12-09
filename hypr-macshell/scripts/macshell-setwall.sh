@@ -19,7 +19,10 @@ for n in /dev/dri/renderD*; do
     [ "$(basename "$(readlink -f "/sys/class/drm/$(basename "$n")/device/driver")")" = i915 ] && { igpu="$n"; break; }
     [ "$(basename "$(readlink -f "/sys/class/drm/$(basename "$n")/device/driver")")" = xe ] && { igpu="$n"; break; }
 done
-MPV_OPTS="no-audio loop-file=inf profile=fast panscan=1.0 hwdec=vaapi${igpu:+ vaapi-device=$igpu} vd-lavc-threads=2 framedrop=vo"
+# With an Intel iGPU decode there (VA-API). Without one (desktop with only an NVIDIA or AMD card) VA-API alone fails on
+# NVIDIA and mpv silently decodes on the CPU, so try NVDEC first, then VA-API (AMD).
+if [ -n "$igpu" ]; then hwdec="hwdec=vaapi vaapi-device=$igpu"; else hwdec="hwdec=nvdec,vaapi"; fi
+MPV_OPTS="no-audio loop-file=inf profile=fast panscan=1.0 $hwdec vd-lavc-threads=2 framedrop=vo"
 
 is_video() { case "$(printf %s "$1" | tr 'A-Z' 'a-z')" in *.mp4|*.webm|*.mkv|*.mov|*.m4v) return 0 ;; esac; return 1; }
 key_of() { printf '%s:%s' "$1" "$(stat -c %Y "$1" 2>/dev/null)" | md5sum | cut -c1-16; }
