@@ -108,10 +108,15 @@ start_video() {
         for out in "$@"; do
             (
                 fails=0
+                q="$run/macshell-qtwall-$out"
                 while [ "$(cat "$state" 2>/dev/null)" = "$src" ] && [ "$fails" -lt 5 ]; do
+                    # MacShell plays this display itself (full-resolution glass) while $q names a live process: wait, and
+                    # take over again as soon as it stops or the shell exits
+                    if [ -e "$q" ] && kill -0 "$(cat "$q" 2>/dev/null)" 2>/dev/null; then sleep 2; continue; fi
                     t=$(date +%s)
                     mpvpaper -o "$opts input-ipc-server=$run/macshell-mpv-$out.sock" "$out" "$play" >/dev/null 2>&1 </dev/null
                     [ "$(cat "$state" 2>/dev/null)" = "$src" ] || exit 0
+                    [ -e "$q" ] && { sleep 1; continue; }   # asked to quit by MacShell: not a failure
                     [ $(( $(date +%s) - t )) -lt 10 ] && fails=$((fails + 1)) || fails=0
                     sleep 1
                 done

@@ -355,6 +355,11 @@ Scope {
     // glass refracts a still frame of the wallpaper (the wallpaper itself still plays through mpvpaper). On = the glass plays a small
     // low-resolution copy (see glassVideo) so it stays cheap.
     property bool liveWallGlass: false
+    // Full resolution (needs liveWallGlass): MacShell plays the wallpaper video itself on the widgets' display, in place of mpvpaper
+    // there, so the widgets' glass refracts the very frames on screen; menus play the full video only while one is open. Costs a
+    // full-size decoder in the shell: meant for GPUs with hardware decoding in Qt (FFmpeg: VA-API / CUDA).
+    property bool liveWallFull: false
+    readonly property bool fullWallGlass: liveWallGlass && liveWallFull && wallpaperVideo !== ""
     property bool glassDebug: false
     property string wallpaperPath: ""
     property bool use24h: true
@@ -407,7 +412,7 @@ Scope {
     property bool recentLoading: false
 
     readonly property var settingKeys: ["barEnabled", "darkMode", "appearanceMode", "accent", "fontFamily", "barHeight", "uiScaleAuto", "uiScaleManual", "glassOpacity",
-        "barStyle", "barGlass", "glassRim", "glassGrain", "glassLiquid", "glassBlur", "barBgOpacity", "glassRealtime", "liveWallGlass", "glassDebug", "wallpaperPath", "use24h", "language", "showDate",
+        "barStyle", "barGlass", "glassRim", "glassGrain", "glassLiquid", "glassBlur", "barBgOpacity", "glassRealtime", "liveWallGlass", "liveWallFull", "glassDebug", "wallpaperPath", "use24h", "language", "showDate",
         "showSeconds", "showBatteryPercent", "showTray", "showSearch",
         "spotlightEnabled", "reduceMotion", "ccEnabled", "notificationsEnabled", "clockAppEnabled", "ccStyle", "barLogoMode", "barCustomLogoPath", "barWidgets", "weekStartsMonday", "terminal", "launcher",
         "filesCmd", "clipboardCmd", "appUsage", "clipHistory", "clipAutoPaste", "emojiRecent", "screenshotDir", "screenshotDesktop", "screenshotSave", "screenshotClipboard", "screenshotNotify", "nightTemp", "ccControls", "ccPos", "ccSizes", "ccMigRec", "wallpaperDir", "wallpaperFavs", "wallpaperCmd", "wallpaperVideo", "wpRestorePath", "uiSounds", "gamingMode", "gamingAuto", "ccMigGame", "lockArtBackground",
@@ -4093,11 +4098,11 @@ Scope {
             'command -v ffmpeg >/dev/null 2>&1 || exit 1',
             'd="$HOME/.cache/macshell/glass"; mkdir -p "$d"',
             'find "$d" -name "*.mp4" -mtime +60 -delete 2>/dev/null',
-            'k="$(printf "%s:%s:%s:%s" "$v" "$(stat -c %Y "$v" 2>/dev/null)" "$w" "$f" | md5sum | cut -c1-16)"',
+            'k="$(printf "%s:%s:%s:%s:g8" "$v" "$(stat -c %Y "$v" 2>/dev/null)" "$w" "$f" | md5sum | cut -c1-16)"',
             'o="$d/$k.mp4"',
             'if [ ! -s "$o" ]; then',
             '  t="$d/$k.part.mp4"',
-            '  nice -n 15 ffmpeg -loglevel error -y -i "$v" -an -sn -dn -vf "fps=$f,scale=\'min($w,iw)\':-2" -c:v libx264 -preset veryfast -crf 30 -pix_fmt yuv420p -g 60 -movflags +faststart -f mp4 "$t" </dev/null >/dev/null 2>&1 \\',
+            '  nice -n 15 ffmpeg -loglevel error -y -i "$v" -an -sn -dn -vf "fps=$f,scale=\'min($w,iw)\':-2" -c:v libx264 -preset veryfast -crf 30 -pix_fmt yuv420p -g 8 -movflags +faststart -f mp4 "$t" </dev/null >/dev/null 2>&1 \\',
             '    && mv -f "$t" "$o" || { rm -f "$t"; exit 1; }',
             'fi',
             'printf "P:%s\\n" "$o"'
@@ -4188,7 +4193,7 @@ Scope {
     }
     function resetSettings() {
         barEnabled = true;
-        darkMode = true; appearanceMode = "dark"; accent = "#0a84ff"; fontFamily = "Open Runde"; glassOpacity = 0.42; glassBlur = 5; barBgOpacity = 0.10; glassRealtime = false; liveWallGlass = false;
+        darkMode = true; appearanceMode = "dark"; accent = "#0a84ff"; fontFamily = "Open Runde"; glassOpacity = 0.42; glassBlur = 5; barBgOpacity = 0.10; glassRealtime = false; liveWallGlass = false; liveWallFull = false;
         barStyle = "liquid"; use24h = true; showDate = true; showSeconds = false; showBatteryPercent = true;
         showTray = true; showSearch = true;
         spotlightEnabled = true; ccEnabled = true; notificationsEnabled = true; clockAppEnabled = true; ccStyle = "tiles";
@@ -5442,8 +5447,14 @@ Scope {
                         LiveWall {
                             z: -2
                             anchors.fill: parent
-                            video: root.glassVideo
-                            live: true
+                            // Full resolution: the real wallpaper file, decoding only while a menu is open in this window
+                            readonly property var wdg: root.hub ? root.hub.widgets : null
+                            readonly property bool menuFull: root.fullWallGlass && !!wdg && wdg.wallPlayFile !== ""
+                            video: menuFull ? wdg.wallPlayFile : root.glassVideo
+                            live: menuFull ? (flatRoot.needed && bd.hostShown && bd.Window.window !== null) : true
+                            screenName: win.modelData.name
+                            syncOn: flatRoot.needed
+                            syncFrom: (menuFull && wdg.wallPlayer && Quickshell.screens.length > 0 && Quickshell.screens[0].name === win.modelData.name) ? wdg.wallPlayer : null
                             paused: root.gaming || root.screenCovered[win.modelData.name] === true
                         }
 

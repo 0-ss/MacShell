@@ -726,6 +726,8 @@ Scope {
                         anchors.fill: parent
                         video: root.bar ? root.bar.glassVideo : ""
                         live: !!root.dock && root.dock.glassLive && dctx.open
+                        screenName: w.modelData.name
+                        syncOn: w.glassNeeded
                         paused: !w.glassNeeded || (!!root.bar && (root.bar.gaming || root.bar.screenCovered[w.modelData.name] === true))
                     }
                 }

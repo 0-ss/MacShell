@@ -1789,6 +1789,17 @@ Scope {
                             onToggled: v => { if (root.bar) root.bar.liveWallGlass = v; }
                         }
                     }
+                    SRow {
+                        t: pal
+                        visible: !!root.bar && root.bar.liveWallGlass
+                        title: I18n.tr("Full resolution")
+                        subtitle: I18n.tr("MacShell plays the animated wallpaper itself on the widgets' display, so the glass refracts the real frames. Needs hardware video decoding; uses more video memory.")
+                        SSwitch {
+                            t: pal
+                            checked: root.bar ? root.bar.liveWallFull : false
+                            onToggled: v => { if (root.bar) root.bar.liveWallFull = v; }
+                        }
+                    }
                 }
 
                 SLabel { t: pal; header: true; text: I18n.tr("Top Bar Widgets") }
@@ -3763,6 +3774,17 @@ Scope {
                             t: pal
                             checked: root.bar ? root.bar.liveWallGlass : false
                             onToggled: v => { if (root.bar) root.bar.liveWallGlass = v; }
+                        }
+                    }
+                    SRow {
+                        t: pal
+                        visible: !!root.bar && root.bar.liveWallGlass
+                        title: I18n.tr("Full resolution")
+                        subtitle: I18n.tr("MacShell plays the animated wallpaper itself on the widgets' display, so the glass refracts the real frames. Needs hardware video decoding; uses more video memory.")
+                        SSwitch {
+                            t: pal
+                            checked: root.bar ? root.bar.liveWallFull : false
+                            onToggled: v => { if (root.bar) root.bar.liveWallFull = v; }
                         }
                     }
                 }

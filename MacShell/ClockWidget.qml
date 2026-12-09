@@ -14,6 +14,8 @@ Item {
     property real scaleF: 1.0
     property string fam: "Open Runde"
     property string boldFam: "Open Runde Semibold"
+    property string screenName: ""
+    property Item wallItem: null       // full-resolution glass: the window's own wallpaper video, refracted directly
     property real screenX: x
     property real screenY: y
     property bool preview: false
@@ -194,6 +196,7 @@ Item {
 
             Item {
                 id: backdrop
+                visible: !w.wallItem
 
                 width: w.width + 2 * (gl.padPx + gl.margin)
                 height: w.height + 2 * (gl.padPx + gl.margin)
@@ -237,15 +240,17 @@ Item {
                     live: w.wallVideo !== ""
 
                     paused: w.wallPaused
+                    screenName: w.screenName; syncOn: w.wallVideo !== ""
 
                 }
             }
 
             ShaderEffectSource {
                 id: bsrc
-                sourceItem: backdrop
-                hideSource: true
-                live: gl.streaming
+                sourceItem: w.wallItem ? w.wallItem : backdrop
+                sourceRect: w.wallItem ? Qt.rect(w.screenX - gl.padPx - gl.margin, w.screenY - gl.padPx - gl.margin, backdrop.width, backdrop.height) : Qt.rect(0, 0, 0, 0)
+                hideSource: !w.wallItem
+                live: gl.streaming || !!w.wallItem
                 visible: false
 
                 textureSize: Qt.size(
@@ -269,7 +274,7 @@ Item {
             ShaderEffectSource {
                 id: blurred
                 sourceItem: blurFx
-                live: gl.streaming
+                live: gl.streaming || !!w.wallItem
                 visible: false
             }
 

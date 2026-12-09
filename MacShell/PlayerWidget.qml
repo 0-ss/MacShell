@@ -25,6 +25,8 @@ Item {
     property real scaleF: 1.0
     property real contentScale: 1.0          // scales art / text / buttons; the card itself keeps the widget's full size
     property string fam: "Open Runde"
+    property string screenName: ""
+    property Item wallItem: null       // full-resolution glass: the window's own wallpaper video, refracted directly
     property real screenX: x
     property real screenY: y
     property bool preview: false             // inside the Settings gallery: sample data, no wallpaper, not clickable
@@ -238,6 +240,7 @@ Item {
 
             Item {
                 id: backdrop
+                visible: !w.wallItem
                 width: w.width + 2 * (gl.padPx + gl.margin)
                 height: w.height + 2 * (gl.padPx + gl.margin)
                 Rectangle {
@@ -273,9 +276,10 @@ Item {
             }
             ShaderEffectSource {
                 id: bsrc
-                sourceItem: backdrop
-                hideSource: true
-                live: gl.streaming
+                sourceItem: w.wallItem ? w.wallItem : backdrop
+                sourceRect: w.wallItem ? Qt.rect(w.screenX - gl.padPx - gl.margin, w.screenY - gl.padPx - gl.margin, backdrop.width, backdrop.height) : Qt.rect(0, 0, 0, 0)
+                hideSource: !w.wallItem
+                live: gl.streaming || !!w.wallItem
                 visible: false
                 textureSize: Qt.size(Math.max(1, Math.round(backdrop.width * gl.ds)),
                                      Math.max(1, Math.round(backdrop.height * gl.ds)))
@@ -294,7 +298,7 @@ Item {
             ShaderEffectSource {
                 id: blurred
                 sourceItem: blurFx
-                live: gl.streaming
+                live: gl.streaming || !!w.wallItem
                 visible: false
             }
             ShaderEffect {

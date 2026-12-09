@@ -11,6 +11,7 @@
 // Hyprland: nothing is required. (No blur layerrule is needed, the Liquid Glass style blurs the wallpaper itself.)
 
 import QtQuick
+import QtMultimedia
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
@@ -676,7 +677,21 @@ Scope {
     Binding { target: root.hub; property: "widgetsWantWallpaper"; value: root.anyLiquid }
 
     // animated wallpaper the widget glass plays behind itself: only while the Dock's "Real-time glass" AND "Animated wallpaper in glass" are on
-    readonly property string liveWallVideo: (dock && dock.glassLive && hub && hub.bar) ? hub.bar.glassVideo : ""
+    readonly property string liveWallVideo: (dock && dock.glassLive && hub && hub.bar && !liquidWall) ? hub.bar.glassVideo : ""
+    // Full-resolution glass (System Settings › "Animated wallpaper in glass" › Full resolution): this window plays the wallpaper video
+    // itself, on the Background layer, and every widget's glass refracts its region of that video item. mpvpaper on this display
+    // steps aside while it runs (see macshell-setwall.sh) and takes over again when it stops or the shell exits.
+    property string wallPlayFile: ""      // the optimized copy mpvpaper plays (written by macshell-setwall.sh)
+    FileView {
+        path: Quickshell.env("HOME") + "/.config/macshell/wallpaper-video-play"
+        watchChanges: true
+        onFileChanged: reload()
+        onLoaded: root.wallPlayFile = text().trim()
+        onLoadFailed: root.wallPlayFile = ""
+    }
+    readonly property bool liquidWall: !!(hub && hub.bar && hub.bar.fullWallGlass) && wallPlayFile !== "" && Quickshell.screens.length > 0
+    property Item wallItem: null          // the VideoOutput the widgets refract
+    property var wallPlayer: null         // its MediaPlayer: the menus line their own player up with it
     // the widgets sit on the first screen's desktop: their video pauses while windows cover it (or in Game Mode)
     readonly property bool liveWallPaused: {
         if (!hub || !hub.bar) return false;
@@ -711,13 +726,59 @@ Scope {
             exclusionMode: ExclusionMode.Ignore
 
             WlrLayershell.namespace: "macwidgets"
-            WlrLayershell.layer: WlrLayer.Bottom
+            WlrLayershell.layer: root.liquidWall ? WlrLayer.Background : WlrLayer.Bottom   // full-resolution glass: this window is the wallpaper
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
             // click-through unless editing; only the Player widgets (up to 4) take clicks, for their buttons
             mask: Region {
                 item: root.editing ? ui : null
                 regions: [ Region { item: hit0 }, Region { item: hit1 }, Region { item: hit2 }, Region { item: hit3 } ]
+            }
+
+            Loader {
+                id: wallVid
+                anchors.fill: parent
+                active: root.liquidWall
+                onItemChanged: { root.wallItem = item ? item.out : null; root.wallPlayer = item ? item.player : null; }
+                Component.onDestruction: { root.wallItem = null; root.wallPlayer = null; }
+                sourceComponent: Item {
+                    id: wallRoot
+                    property alias out: vo
+                    property alias player: mp
+                    readonly property string outName: win.modelData.name
+                    readonly property string flag: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/macshell-qtwall-" + outName
+                    readonly property string sock: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/macshell-mpv-" + outName + ".sock"
+                    // once the first frame plays: write the flag (the shell's pid: the supervisor in macshell-setwall.sh waits while
+                    // it is alive) and ask this display's mpvpaper to quit
+                    Process {
+                        id: takeOver
+                        command: ["python3", "-c", "import os, socket, sys\n"
+                            + "open(sys.argv[1], 'w').write(str(os.getppid()))\n"
+                            + "try:\n"
+                            + "    s = socket.socket(socket.AF_UNIX); s.settimeout(1); s.connect(sys.argv[2]); s.sendall(b'{\"command\":[\"quit\"]}\\n')\n"
+                            + "except OSError: pass\n",
+                            wallRoot.flag, wallRoot.sock]
+                    }
+                    property bool took: false
+                    MediaPlayer {
+                        id: mp
+                        source: "file://" + root.wallPlayFile
+                        loops: MediaPlayer.Infinite
+                        videoOutput: vo
+                        onPlaybackStateChanged: if (playbackState === MediaPlayer.PlayingState && !wallRoot.took) { wallRoot.took = true; takeOver.running = true; }
+                        Component.onCompleted: if (!root.liveWallPaused) play()
+                    }
+                    Connections { target: root; function onLiveWallPausedChanged() { if (root.liveWallPaused) mp.pause(); else mp.play(); } }
+                    Component.onDestruction: Quickshell.execDetached(["rm", "-f", wallRoot.flag])
+                    Image {   // the still frame until the first video frame is up (no black flash)
+                        anchors.fill: parent
+                        source: root.fileUrl(root.wallpaperFor(wallRoot.outName))
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                        sourceSize.width: width
+                    }
+                    VideoOutput { id: vo; anchors.fill: parent; fillMode: VideoOutput.PreserveAspectCrop }
+                }
             }
 
             Item {
