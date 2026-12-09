@@ -7,7 +7,7 @@
 # The current animated wallpaper is remembered in ~/.config/macshell/wallpaper-video (MacLock reads it too).
 #
 # Performance: videos are never played as-is. A 4K/60 fps clip decoded twice (one per monitor) cost ~45% CPU and
-# could wake the NVIDIA GPU. Each video gets a cached copy sized to the largest monitor at 30 fps (H.264, decoded
+# could wake the NVIDIA GPU. Each video gets a cached copy sized to the largest monitor at ~30 fps (H.264, decoded
 # on the Intel iGPU via VA-API): ~5% CPU. The copy is built once in the background; the still frame shows meanwhile.
 state="$HOME/.config/macshell/wallpaper-video"
 cache="$HOME/.cache/macshell"
@@ -57,15 +57,27 @@ target_width() {
     printf '%s' "$w"
 }
 
-# optimized copy: largest-monitor width, 30 fps, H.264, keyframe every 2 s
+# about 30 fps, but an even divisor of the refresh rate (60 Hz -> 30, 144 Hz -> 36, 165 Hz -> 33), so every video frame
+# stays on screen for the same number of refreshes. Plain 30 fps on 144/165 Hz alternates 4-5 / 5-6 refreshes = judder.
+# Uses the highest refresh rate when monitors differ. Printed as a fraction when it is not a whole number (75 Hz -> 75/2).
+target_fps() {
+    r=$(hyprctl -j monitors 2>/dev/null | jq '[.[] | .refreshRate] | max | round' 2>/dev/null)
+    case "$r" in ''|null|*[!0-9]*) r=60 ;; esac
+    n=$(( r / 30 )); [ "$n" -lt 1 ] && n=1
+    if [ $(( r % n )) -eq 0 ]; then printf '%s' "$(( r / n ))"; else printf '%s/%s' "$r" "$n"; fi
+}
+
+# optimized copy: largest-monitor width, target_fps, H.264, keyframe every 2 s
 anim_for() {
-    tw=$(target_width)
-    out="$cache/anim/$(key_of "$1")-$tw.mp4"
+    tw=$(target_width); tf=$(target_fps)
+    r=${tf%/*}; n=1; [ "$tf" = "$r" ] || n=${tf#*/}
+    # 30 fps keeps the old file name, so existing caches stay valid
+    out="$cache/anim/$(key_of "$1")-$tw$([ "$tf" = 30 ] || printf -- '-%s' "$(printf '%s' "$tf" | tr / _)").mp4"
     if [ ! -s "$out" ]; then
         tmp="$out.part.mp4"
         nice -n 15 ionice -c3 ffmpeg -loglevel error -y -i "$1" -an \
-            -vf "scale='min($tw,iw)':-2:flags=lanczos,fps=30" \
-            -c:v libx264 -preset faster -crf 21 -pix_fmt yuv420p -g 60 -movflags +faststart "$tmp" </dev/null \
+            -vf "scale='min($tw,iw)':-2:flags=lanczos,fps=$tf" \
+            -c:v libx264 -preset faster -crf 21 -pix_fmt yuv420p -g $(( 2 * r / n )) -movflags +faststart "$tmp" </dev/null \
             && mv -f "$tmp" "$out" || { rm -f "$tmp"; printf '%s' "$1"; return; }
     fi
     printf '%s' "$out"
