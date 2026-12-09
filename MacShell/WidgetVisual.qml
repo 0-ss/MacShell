@@ -23,7 +23,7 @@ Item {
                 style: wstyle
                 size: wsize
                 fam: host.fontFamily
-                screenX: v.sx; screenY: v.sy
+                screenX: v.sx; screenY: v.sy; screenName: v.sname
                 city: host.wxCity
                 located: host.wxLocated
                 hasData: host.wxReady
@@ -61,7 +61,7 @@ Item {
                 size: wsize
                 mode: wmode
                 fam: host.fontFamily
-                screenX: v.sx; screenY: v.sy
+                screenX: v.sx; screenY: v.sy; screenName: v.sname
                 weekStart: 0
                 glassReady: host.glassState === "ready"
                 shaderUrl: "file://" + host.glassShaderOut
@@ -89,7 +89,7 @@ Item {
                 size: wsize
                 fam: host.fontFamily
                 boldFam: host.boldFontFamily
-                screenX: v.sx; screenY: v.sy
+                screenX: v.sx; screenY: v.sy; screenName: v.sname
                 glassReady: host.glassState === "ready"
                 shaderUrl: "file://" + host.glassShaderOut
                 wallUrl: host.fileUrl(host.wallpaperFor(v.sname))
@@ -117,7 +117,7 @@ Item {
                 size: wsize
                 contentScale: host.playerScale
                 fam: host.fontFamily
-                screenX: v.sx; screenY: v.sy
+                screenX: v.sx; screenY: v.sy; screenName: v.sname
                 hasPlayer: host.player !== null
                 title: host.player ? host.player.trackTitle : ""
                 artist: host.player ? host.player.trackArtist : ""
@@ -173,7 +173,7 @@ Item {
                 borderTint: host.borderTint
                 scaleF: host.widgetScale
                 fam: host.fontFamily
-                screenX: v.sx; screenY: v.sy
+                screenX: v.sx; screenY: v.sy; screenName: v.sname
                 source: host.fileUrl(v.wsrc)
                 darkGlass: host.darkGlass
                 editing: host.editing

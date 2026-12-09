@@ -14,6 +14,7 @@ Item {
     property real scaleF: 1.0
     property string fam: "Open Runde"
     property string boldFam: "Open Runde Semibold"
+    property string screenName: ""
     property real screenX: x
     property real screenY: y
     property bool preview: false
@@ -237,6 +238,7 @@ Item {
                     live: w.wallVideo !== ""
 
                     paused: w.wallPaused
+                    screenName: w.screenName; syncOn: w.wallVideo !== ""
 
                 }
             }

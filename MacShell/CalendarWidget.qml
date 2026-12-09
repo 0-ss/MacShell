@@ -26,6 +26,7 @@ Item {
     property string mode: "auto"        // "auto" | "light" | "dark"
     property real scaleF: 1.0
     property string fam: "Open Runde"
+    property string screenName: ""   // screen the widget is on (glass follows that monitor's wallpaper)
     property real screenX: x
     property real screenY: y
     property int weekStart: 0           // 0 = Sunday, 1 = Monday
@@ -187,6 +188,7 @@ Item {
                     video: w.wallVideo
                     live: w.wallVideo !== ""
                     paused: w.wallPaused
+                    screenName: w.screenName; syncOn: w.wallVideo !== ""
                 }
             }
             ShaderEffectSource {

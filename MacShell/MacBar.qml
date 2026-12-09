@@ -4093,11 +4093,11 @@ Scope {
             'command -v ffmpeg >/dev/null 2>&1 || exit 1',
             'd="$HOME/.cache/macshell/glass"; mkdir -p "$d"',
             'find "$d" -name "*.mp4" -mtime +60 -delete 2>/dev/null',
-            'k="$(printf "%s:%s:%s:%s" "$v" "$(stat -c %Y "$v" 2>/dev/null)" "$w" "$f" | md5sum | cut -c1-16)"',
+            'k="$(printf "%s:%s:%s:%s:g8" "$v" "$(stat -c %Y "$v" 2>/dev/null)" "$w" "$f" | md5sum | cut -c1-16)"',
             'o="$d/$k.mp4"',
             'if [ ! -s "$o" ]; then',
             '  t="$d/$k.part.mp4"',
-            '  nice -n 15 ffmpeg -loglevel error -y -i "$v" -an -sn -dn -vf "fps=$f,scale=\'min($w,iw)\':-2" -c:v libx264 -preset veryfast -crf 30 -pix_fmt yuv420p -g 60 -movflags +faststart -f mp4 "$t" </dev/null >/dev/null 2>&1 \\',
+            '  nice -n 15 ffmpeg -loglevel error -y -i "$v" -an -sn -dn -vf "fps=$f,scale=\'min($w,iw)\':-2" -c:v libx264 -preset veryfast -crf 30 -pix_fmt yuv420p -g 8 -movflags +faststart -f mp4 "$t" </dev/null >/dev/null 2>&1 \\',
             '    && mv -f "$t" "$o" || { rm -f "$t"; exit 1; }',
             'fi',
             'printf "P:%s\\n" "$o"'
@@ -5444,6 +5444,8 @@ Scope {
                             anchors.fill: parent
                             video: root.glassVideo
                             live: true
+                            screenName: win.modelData.name
+                            syncOn: flatRoot.needed
                             paused: root.gaming || root.screenCovered[win.modelData.name] === true
                         }
 
