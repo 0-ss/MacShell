@@ -376,6 +376,7 @@ LIBS=(
     "noto-fonts:fallback fonts"
     "noto-fonts-emoji:emoji font"
     "papirus-icon-theme:an icon theme for app icons"
+    "python-numpy:UI sound generation (numpy)"
     "mesa:OpenGL drivers (Qt Quick draws with OpenGL; needed on every GPU)"
     "xdg-desktop-portal-hyprland:screen sharing and screenshots through portals"
     "polkit:privilege prompts"
@@ -422,14 +423,16 @@ pkg_for() {
                 qt6-wayland) echo qt6-qtwayland ;; qt6-svg) echo qt6-qtsvg ;; networkmanager) echo NetworkManager ;;
                 bluez-utils) echo bluez ;; "inter-font|ttf-inter") echo rsms-inter-fonts ;;
                 noto-fonts) echo google-noto-sans-fonts ;; noto-fonts-emoji) echo "google-noto-color-emoji-fonts|google-noto-emoji-fonts" ;;
-                imagemagick) echo ImageMagick ;; python) echo python3 ;; awww|mpvpaper|cliphist) echo "$p" ;; *) printf '%s' "${p%%|*}" ;;
+                imagemagick) echo ImageMagick ;; python) echo python3 ;; python-numpy) echo python3-numpy ;;
+                mesa) echo mesa-dri-drivers ;; awww|mpvpaper|cliphist) echo "$p" ;; *) printf '%s' "${p%%|*}" ;;
              esac ;;
         apt) case "$p" in
                 pipewire) echo pipewire-bin ;; pipewire-pulse) echo pipewire-pulse ;; qt6-shadertools) echo qt6-shader-baker ;;
                 "qt6-multimedia-ffmpeg|qt6-multimedia") echo qml6-module-qtmultimedia ;;
                 networkmanager) echo network-manager ;; bluez-utils) echo bluez ;; libnotify) echo libnotify-bin ;;
                 "inter-font|ttf-inter") echo fonts-inter ;; noto-fonts) echo fonts-noto-core ;;
-                noto-fonts-emoji) echo fonts-noto-color-emoji ;; python) echo python3 ;; qt6-declarative|qt6-wayland|qt6-svg) echo "" ;;
+                noto-fonts-emoji) echo fonts-noto-color-emoji ;; python) echo python3 ;; python-numpy) echo python3-numpy ;;
+                mesa) echo libgl1-mesa-dri ;; polkit) echo pkexec ;; qt6-declarative|qt6-wayland|qt6-svg) echo "" ;;
                 *) printf '%s' "${p%%|*}" ;;
              esac ;;
     esac
@@ -544,9 +547,9 @@ install_extra_sources() {
         apt)
             warn "not in the enabled Debian/Ubuntu repositories: ${missing[*]}"
             if grep -qs '^ID=debian' /etc/os-release; then
-                say "  On Debian 13 (trixie) Hyprland and Quickshell are in trixie-backports. Enable it, then install them:"
+                say "  On Debian 13 (trixie) Hyprland, Quickshell and the Hypr* helpers are in trixie-backports. Enable it, then install them:"
                 say "      echo 'deb http://deb.debian.org/debian trixie-backports main' | sudo tee /etc/apt/sources.list.d/backports.list"
-                say "      sudo apt update && sudo apt install -t trixie-backports hyprland quickshell"
+                say "      sudo apt update && sudo apt install -t trixie-backports hyprland quickshell hyprlock hypridle hyprpicker hyprsunset xdg-desktop-portal-hyprland"
                 say "  Details: docs/DEBIAN.md"
             else
                 say "  Build them from source: https://quickshell.org and https://wiki.hyprland.org"
