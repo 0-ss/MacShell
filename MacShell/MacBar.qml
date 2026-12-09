@@ -5480,6 +5480,7 @@ Scope {
                         property var deskLayout: {
                             var d = root.hub ? root.hub.desktop : null;
                             if (!d || !d.enabled || Quickshell.screens.length === 0) return ({});
+                            if (!d.showsIcons(win.modelData.name)) return ({});   // icons only on the main display: none in this screen's glass
                             var wd = root.hub.widgets;
                             var _items = d.items.length, _places = d.places, _rev = wd ? wd.rev : 0, _scale = wd ? wd.widgetScale : 1;
                             return d.computeLayout(win.modelData.name, bd.width, bd.height);

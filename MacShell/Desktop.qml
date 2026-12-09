@@ -29,6 +29,16 @@ Scope {
     readonly property string dir: xdgDesktop !== "" ? xdgDesktop : home + "/Desktop"
 
     readonly property bool enabled: dock ? dock.desktopIcons : true
+    // "Only on Main Display": icons on the main display (Displays › Main display, else the first screen) instead of on every
+    // screen. While the main display is off or unplugged they move to a screen that is still connected, in the same layout.
+    readonly property bool mainOnly: dock ? !!dock.desktopIconsMainOnly : false
+    readonly property string iconHome: (dock && dock.monitorPrimary) ? dock.monitorPrimary : ""
+    readonly property string iconScreen: {
+        var ss = Quickshell.screens;
+        for (var i = 0; i < ss.length; i++) if (ss[i].name === iconHome) return iconHome;
+        return ss.length > 0 ? ss[0].name : "";
+    }
+    function showsIcons(screenName) { return !mainOnly || screenName === iconScreen; }
 
     onXdgDesktopChanged: if (enabled) scan()
     property var items: []                  // { name, path, isDir, isApp, kind }
@@ -178,6 +188,7 @@ Scope {
         for (var i = 0; i < items.length; i++) {
             var name = items[i].name, wanted = places[positionKey(screenName, name)];
             if (!wanted && legacyAllowed) wanted = places[name];
+            if (!wanted && mainOnly && iconHome !== "" && screenName !== iconHome) wanted = places[positionKey(iconHome, name)];   // stand-in screen keeps the main display's layout
             var best = null, bestDistance = Infinity;
             for (var j = 0; j < cells.length; j++) {
                 var c = cells[j];
@@ -534,7 +545,7 @@ Scope {
     Timer { interval: 3000; repeat: true; running: root.enabled; triggeredOnStart: true; onTriggered: root.scan() }
 
     Variants {
-        model: root.enabled ? Quickshell.screens : []
+        model: root.enabled ? Quickshell.screens.filter(function (sc) { return root.showsIcons(sc.name); }) : []
         PanelWindow {
             id: w
             required property var modelData
