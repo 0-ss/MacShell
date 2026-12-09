@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Least privilege: no job writes anything to the repository.
+permissions:
+  contents: read
+
+# A newer run for the same ref replaces the older one.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shell:
+    name: shell (bash -n, shellcheck)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    container: debian:trixie
+    steps:
+      - name: Install tools
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends shellcheck git ca-certificates >/dev/null
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Shell checks
+        run: bash .github/ci/check-shell.sh
+
+  data:
+    name: data (lua, python, lang, shaders)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    container: debian:trixie
+    steps:
+      - name: Install tools
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends lua5.4 python3 python3-pyflakes nodejs git ca-certificates >/dev/null
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Data and language checks
+        run: bash .github/ci/check-data.sh
+
+  qml:
+    name: qml (Qt 6.8 parse)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container: debian:trixie
+    steps:
+      - name: Install Qt tools
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends qt6-declarative-dev-tools git ca-certificates >/dev/null
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: QML checks
+        run: bash .github/ci/check-qml.sh
+
+  apt-packages:
+    name: apt packages exist on Debian 13
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    container: debian:trixie
+    steps:
+      - name: Install git
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates >/dev/null
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify package names
+        run: bash .github/ci/check-apt.sh
+
+  secrets:
+    name: secrets (gitleaks, full history)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan history
+        # gitleaks v8.30.1, pinned by digest. safe.directory is passed through the
+        # environment because the repo is owned by the runner user, not by root.
+        run: |
+          docker run --rm -v "$PWD:/repo" \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
+            zricethezav/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git /repo --no-banner --redact -v
+
+  workflows:
+    name: workflows (actionlint)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Lint workflow files
+        # actionlint v1.7.12, pinned by digest.
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo \
+            rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
