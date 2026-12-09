@@ -5923,7 +5923,9 @@ Scope {
                                     acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
                                     onClicked: mouse => {
                                         var p = tray.mapToItem(ui, 0, 0);
-                                        if (mouse.button === Qt.RightButton || (mouse.button === Qt.LeftButton && tray.modelData.onlyMenu))
+                                        // AppIndicator items (Steam) ignore Activate, so a left click on them opens the menu, as in Plasma
+                                        var menuOnLeft = tray.modelData.onlyMenu || ["steam"].indexOf(String(tray.modelData.id).toLowerCase()) >= 0;
+                                        if (mouse.button === Qt.RightButton || (mouse.button === Qt.LeftButton && menuOnLeft))
                                             ui.openTray(tray.modelData, p.x);
                                         else if (mouse.button === Qt.MiddleButton)
                                             tray.modelData.secondaryActivate();
