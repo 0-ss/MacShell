@@ -2563,7 +2563,11 @@ Scope {
     property int podsPendingMode: 0            // mode just picked, shown until LibrePods reports it (the AirPods take ~0.5 s)
     readonly property bool podsUp: podsSock.connected && pods.saved !== undefined
     readonly property bool podsShown: showAirPods && podsUp && (pods.connected || (pods.saved && pods.saved.length > 0))
-    readonly property int podsMode: podsPendingMode > 0 ? podsPendingMode : (pods.listening_mode || 0)
+    // the AirPods report a passing mode while they switch (Noise Cancellation -> Transparency -> Adaptive with the crown),
+    // so a reported mode is only shown once it has held for a moment
+    property int podsDevMode: 0
+    property int podsNextMode: 0
+    readonly property int podsMode: podsPendingMode > 0 ? podsPendingMode : podsDevMode
     signal podsPopRequest()                    // qs -c MacShell ipc call airpods toggle
     function podsSend(cmd) { if (podsSock.connected) { podsSock.write(cmd + "\n"); podsSock.flush(); } }
     function podsSetMode(v) { podsPendingMode = v; podsPendingTimer.restart(); podsSend("listening_mode " + v); }
@@ -2577,7 +2581,11 @@ Scope {
         parser: SplitParser {
             onRead: line => {
                 try { root.pods = JSON.parse(line); } catch (e) { return; }
-                if (root.pods.listening_mode === root.podsPendingMode) root.podsPendingMode = 0;
+                var m = root.pods.listening_mode || 0;
+                if (m === root.podsPendingMode) { root.podsPendingMode = 0; root.podsDevMode = m; podsModeSettle.stop(); }
+                else if (root.podsDevMode === 0 || m === 0) root.podsDevMode = m;
+                else if (m !== root.podsDevMode) { root.podsNextMode = m; podsModeSettle.restart(); }
+                else podsModeSettle.stop();
             }
         }
     }
@@ -2590,6 +2598,7 @@ Scope {
     Timer { interval: 4000; repeat: true; triggeredOnStart: true; running: root.showAirPods && !podsSock.connected; onTriggered: if (!podsProbe.running) podsProbe.running = true }
     onShowAirPodsChanged: if (!showAirPods) podsSock.connected = false
     Timer { id: podsPendingTimer; interval: 3000; onTriggered: root.podsPendingMode = 0 }
+    Timer { id: podsModeSettle; interval: 600; onTriggered: root.podsDevMode = root.podsNextMode }
 
     property int btConnected: 0
     property string btConnectedName: ""
