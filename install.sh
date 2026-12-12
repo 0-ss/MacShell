@@ -1827,6 +1827,7 @@ lua_block() { # lua_block <with-rules 0|1>
         printf '%s\n' 'hl.layer_rule({ name = "macspot",  match = { namespace = "macspot"  }, blur = true, ignore_alpha = 0.05, no_anim = true })'
         printf '%s\n' 'hl.layer_rule({ name = "macbarbg", match = { namespace = "macbarbg" }, blur = true, ignore_alpha = 0.05, no_anim = true })'
         printf '%s\n' 'hl.layer_rule({ name = "macshot",  match = { namespace = "macshot"  }, no_anim = true })'
+        printf '%s\n' 'hl.layer_rule({ name = "macpolkit", match = { namespace = "macshell-polkit" }, blur = true, ignore_alpha = 0.6, no_anim = true })'
     fi
     printf '%s\n' "$MARK_END"
 }
