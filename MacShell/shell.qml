@@ -371,6 +371,7 @@ ShellRoot {
     // The Settings toggle governs the app; a manual components.json override wins when present.
     ClockApp { id: clockApp; hub: sharedHub; appEnabled: clockApp.manualOverride ? clockApp.manualVal : macBar.clockAppEnabled }
     AboutApp { id: aboutApp; hub: sharedHub }
+    Polkit { id: polkitSheet; hub: sharedHub }
 
     Component.onCompleted: {
         sharedHub.bar = macBar;

@@ -2,6 +2,9 @@
 
 // Spanish interface strings. Keys are the English texts exactly as written in the QML files.
 var strings = {
+    "Enter your password to allow this.": "Introduce tu contraseña para permitirlo.",
+    "Authentication Required": "Se requiere autenticación",
+    "OK": "Aceptar",
     "On Your Desktop": "En tu escritorio",
     "No widgets yet": "Aún no hay widgets",
     "Add one above and it appears on the desktop.": "Añade uno arriba y aparecerá en el escritorio.",
