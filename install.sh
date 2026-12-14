@@ -376,12 +376,21 @@ LIBS=(
     "noto-fonts:fallback fonts"
     "noto-fonts-emoji:emoji font"
     "papirus-icon-theme:an icon theme for app icons"
+    "python-numpy:UI sound generation (numpy)"
     "mesa:OpenGL drivers (Qt Quick draws with OpenGL; needed on every GPU)"
     "xdg-desktop-portal-hyprland:screen sharing and screenshots through portals"
     "polkit:privilege prompts"
 )
 LIBS_LOCK=(
     "hyprlock:the PAM stack MacLock checks passwords with (/etc/pam.d/hyprlock)"
+)
+
+# Debian/Ubuntu ship Qt split into many packages: the QML modules and plugins MacShell imports
+APT_QT_PKGS=(
+    qt6-wayland qt6-svg-plugins
+    qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts
+    qml6-module-qtquick-effects qml6-module-qtquick-window qml6-module-qtquick-templates
+    qml6-module-qtqml qml6-module-qtqml-workerscript qml6-module-qtcore qml6-module-qtmultimedia
 )
 
 PM=""            # pacman | dnf | apt
@@ -414,14 +423,16 @@ pkg_for() {
                 qt6-wayland) echo qt6-qtwayland ;; qt6-svg) echo qt6-qtsvg ;; networkmanager) echo NetworkManager ;;
                 bluez-utils) echo bluez ;; "inter-font|ttf-inter") echo rsms-inter-fonts ;;
                 noto-fonts) echo google-noto-sans-fonts ;; noto-fonts-emoji) echo "google-noto-color-emoji-fonts|google-noto-emoji-fonts" ;;
-                imagemagick) echo ImageMagick ;; python) echo python3 ;; awww|mpvpaper|cliphist) echo "$p" ;; *) printf '%s' "${p%%|*}" ;;
+                imagemagick) echo ImageMagick ;; python) echo python3 ;; python-numpy) echo python3-numpy ;;
+                mesa) echo mesa-dri-drivers ;; awww|mpvpaper|cliphist) echo "$p" ;; *) printf '%s' "${p%%|*}" ;;
              esac ;;
         apt) case "$p" in
                 pipewire) echo pipewire-bin ;; pipewire-pulse) echo pipewire-pulse ;; qt6-shadertools) echo qt6-shader-baker ;;
                 "qt6-multimedia-ffmpeg|qt6-multimedia") echo qml6-module-qtmultimedia ;;
                 networkmanager) echo network-manager ;; bluez-utils) echo bluez ;; libnotify) echo libnotify-bin ;;
                 "inter-font|ttf-inter") echo fonts-inter ;; noto-fonts) echo fonts-noto-core ;;
-                noto-fonts-emoji) echo fonts-noto-color-emoji ;; python) echo python3 ;; qt6-declarative|qt6-wayland|qt6-svg) echo "" ;;
+                noto-fonts-emoji) echo fonts-noto-color-emoji ;; python) echo python3 ;; python-numpy) echo python3-numpy ;;
+                mesa) echo libgl1-mesa-dri ;; polkit) echo pkexec ;; qt6-declarative|qt6-wayland|qt6-svg) echo "" ;;
                 *) printf '%s' "${p%%|*}" ;;
              esac ;;
     esac
@@ -534,7 +545,15 @@ install_extra_sources() {
             printf '%s\n' "${missing[@]}" | grep -qx hyprland && warn "hyprland is not in your repositories: see https://wiki.hyprland.org"
             ;;
         apt)
-            warn "not in the Debian/Ubuntu repositories: ${missing[*]}. Build them from source: https://quickshell.org and https://wiki.hyprland.org"
+            warn "not in the enabled Debian/Ubuntu repositories: ${missing[*]}"
+            if grep -qs '^ID=debian' /etc/os-release; then
+                say "  On Debian 13 (trixie) Hyprland, Quickshell and the Hypr* helpers are in trixie-backports. Enable it, then install them:"
+                say "      echo 'deb http://deb.debian.org/debian trixie-backports main' | sudo tee /etc/apt/sources.list.d/backports.list"
+                say "      sudo apt update && sudo apt install -t trixie-backports hyprland quickshell hyprlock hypridle hyprpicker hyprsunset xdg-desktop-portal-hyprland"
+                say "  Details: docs/DEBIAN.md"
+            else
+                say "  Build them from source: https://quickshell.org and https://wiki.hyprland.org"
+            fi
             MANUAL_LIST+=("${missing[@]}") ;;
     esac
 }
@@ -689,6 +708,13 @@ check_deps() {
         [ -n "$PM" ] && first_installed "$dp" >/dev/null && continue
         if [ -n "$PM" ] && pick=$(first_available "$dp"); then repo+=("$pick"); else extra+=("${dp%%|*}"); fi
     done
+
+    if [ "$PM" = apt ]; then
+        for p in "${APT_QT_PKGS[@]}"; do
+            pkg_installed "$p" && continue
+            pkg_available "$p" && repo+=("$p")
+        done
+    fi
 
     if [ "${#repo[@]}" -eq 0 ] && [ "${#extra[@]}" -eq 0 ]; then
         ok "all dependencies are installed"
@@ -1404,7 +1430,7 @@ backup_current() { # backup_current <dest> <name>
 }
 
 # repository files that are not part of a Quickshell config (MacLock is excluded so it never ends up inside MacShell)
-EXCLUDES=(.git .github install.sh macshell-update macshell-start hypr-macshell README.md README LICENSE LICENSE.md docs screenshots scripts sounds "$LOCK_NAME" "$GUI_NAME" "$GREETER_NAME")
+EXCLUDES=(.git .github install.sh macshell-update macshell-start hypr-macshell README.md README LICENSE LICENSE.md docs compat screenshots scripts sounds "$LOCK_NAME" "$GUI_NAME" "$GREETER_NAME")
 LOCK_EXCLUDES=(.git .github)
 
 # the destination is emptied of files the source does not have (rsync --delete): refuse folders that are obviously not a
@@ -1661,6 +1687,53 @@ fix_modes() { # fix_modes <installed folder>
     [ -d "$1" ] || return 0
     find "$1" -type f \( -name '*.sh' -o -name '*.py' -o -name macshell-update \) -exec chmod +x {} + 2>/dev/null || true
     return 0
+}
+
+# ───────────── compatibility: Qt older than 6.9, missing "Inter Variable" font ─────────────
+qt_version() {
+    local v="" t
+    for t in qtpaths6 qmake6; do
+        have "$t" || continue
+        if [ "$t" = qtpaths6 ]; then v=$("$t" --qt-version 2>/dev/null); else v=$("$t" -query QT_VERSION 2>/dev/null); fi
+        [ -n "$v" ] && { echo "$v"; return 0; }
+    done
+    if have pkg-config; then v=$(pkg-config --modversion Qt6Core 2>/dev/null); [ -n "$v" ] && { echo "$v"; return 0; }; fi
+    [ -n "$PM" ] || detect_pm
+    case "$PM" in
+        apt)    v=$(dpkg-query -W -f='${Version}' libqt6core6t64 2>/dev/null || dpkg-query -W -f='${Version}' libqt6core6 2>/dev/null) ;;
+        pacman) v=$(pacman -Q qt6-base 2>/dev/null | awk '{print $2}') ;;
+        dnf)    v=$(rpm -q --qf '%{VERSION}' qt6-qtbase 2>/dev/null) ;;
+    esac
+    printf '%s' "$v" | grep -oE '^[0-9]+\.[0-9]+(\.[0-9]+)?' || true
+}
+version_lt() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n1)" = "$1" ]; }
+
+apply_compat() { # apply_compat <source-root> <installed dirs...>
+    local root="$1" qv d shim; shift
+    qv=$(qt_version)
+    shim="$root/compat/qt-6.8/RectangularShadow.qml"
+    # RectangularShadow only exists in Qt >= 6.9. Unknown version -> install the shim, it is harmless on newer Qt.
+    if [ -f "$shim" ] && { [ -z "$qv" ] || version_lt "$qv" 6.9.0; }; then
+        for d in "$@"; do [ -d "$d" ] && cp -f "$shim" "$d/RectangularShadow.qml"; done
+        ok "Qt ${qv:-unknown} < 6.9: installed the RectangularShadow compatibility shim"
+    fi
+    # MacShell asks for the "Inter Variable" font; many distros only ship static "Inter" (or none) -> alias it
+    if have fc-match && fc-match 'Inter' family 2>/dev/null | grep -qi '^Inter' \
+       && ! fc-match 'Inter Variable' family 2>/dev/null | grep -qi '^Inter'; then
+        d="${XDG_CONFIG_HOME:-$HOME/.config}/fontconfig/conf.d"
+        mkdir -p "$d"
+        cat > "$d/60-macshell-inter.conf" <<'FCEOF'
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+  <alias binding="same">
+    <family>Inter Variable</family>
+    <prefer><family>Inter</family></prefer>
+  </alias>
+</fontconfig>
+FCEOF
+        ok "font: 'Inter Variable' now falls back to the installed 'Inter'"
+    fi
 }
 
 install_extras() {
@@ -2130,6 +2203,7 @@ fi
 fix_modes "$DEST"
 install_extras "$SRC_ROOT"
 if [ -n "$GUI_ROOT" ]; then install_gui_files || true; fi
+apply_compat "$SRC_ROOT" "$DEST" "${LOCK_ROOT:+$LOCK_DEST}"
 build_shaders "$DEST"
 write_env_template
 ensure_dirs
