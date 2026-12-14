@@ -5588,7 +5588,7 @@ Scope {
                                 if (root.monData[i].name === win.modelData.name) mon = root.monData[i];
                             if (!mon) return;
                             var ws = [mon.activeWorkspace ? mon.activeWorkspace.id : -999];
-                            if (mon.specialWorkspace && mon.specialWorkspace.id !== 0) ws.push(mon.specialWorkspace.id);
+                            if (mon.specialWorkspace && mon.specialWorkspace.name && mon.specialWorkspace.id !== undefined && mon.specialWorkspace.id !== null && mon.specialWorkspace.id !== 0) ws.push(mon.specialWorkspace.id);
                             var zoneTop = bd.height - win.height;
                             var want = {};
                             var cs = root.glassClients;

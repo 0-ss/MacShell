@@ -118,7 +118,7 @@ Scope {
                 if (!m) continue;
                 var ws = c.workspace.id;
                 var special = String(c.workspace.name || "").indexOf("special:") === 0;
-                var shown = (m.activeWorkspace && m.activeWorkspace.id === ws) || (m.specialWorkspace && m.specialWorkspace.id !== 0 && m.specialWorkspace.id === ws);
+                var shown = (m.activeWorkspace && m.activeWorkspace.id === ws) || (m.specialWorkspace && m.specialWorkspace.name && m.specialWorkspace.id !== undefined && m.specialWorkspace.id !== null && m.specialWorkspace.id !== 0 && m.specialWorkspace.id === ws);
                 if (!shown || fsWs[ws]) continue;
                 var fh = typeof c.focusHistoryID === "number" ? c.focusHistoryID : 99;
                 var top = m.y + (m.reserved ? m.reserved[1] : 0);
