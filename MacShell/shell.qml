@@ -371,6 +371,8 @@ ShellRoot {
     // The Settings toggle governs the app; a manual components.json override wins when present.
     ClockApp { id: clockApp; hub: sharedHub; appEnabled: clockApp.manualOverride ? clockApp.manualVal : macBar.clockAppEnabled }
     AboutApp { id: aboutApp; hub: sharedHub }
+    // Mission Control / App Exposé (three-finger swipe up / down, or  qs -c MacShell ipc call missioncontrol toggle)
+    MissionControl { id: missionControl; hub: sharedHub }
 
     Component.onCompleted: {
         sharedHub.bar = macBar;

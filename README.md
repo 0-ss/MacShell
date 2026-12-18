@@ -326,6 +326,14 @@ hl.bind("ALT + TAB",          hl.dsp.exec_cmd(qs .. "switcher next"))
 hl.bind("CTRL + ALT + W",     hl.dsp.exec_cmd(qs .. "wallpapers toggle"))
 hl.bind("PRINT",              hl.dsp.exec_cmd(qs .. "screenshot region"))
 
+-- Mission Control: swipe up with three fingers (again, or down, to leave); swipe down = the windows of the app you are in.
+-- A global shortcut of the shell (no process is started), fired by `start`: as soon as Hyprland recognises the swipe, not when the
+-- fingers are lifted. Needs Hyprland 0.55+ (Lua gestures). Inside Mission Control a three-finger sideways swipe changes desktop: the shell borrows
+-- the horizontal 3-finger gesture while it is open and gives Hyprland's `action = "workspace"` back when it closes.
+pcall(hl.gesture, { fingers = 3, direction = "up",   action = { start = function() hl.dispatch(hl.dsp.global("macshell:missionControl")) end } })
+pcall(hl.gesture, { fingers = 3, direction = "down", action = { start = function() hl.dispatch(hl.dsp.global("macshell:appExpose")) end } })
+hl.layer_rule({ name = "macmission", match = { namespace = "macmission" }, no_anim = true })   -- the view animates itself
+
 -- MacLock (lock screen)
 hl.bind("SUPER + L",          hl.dsp.exec_cmd("sh ~/.config/quickshell/MacLock/lock-via-ipc.sh"))
 ```
@@ -343,6 +351,7 @@ Also make sure **blur is enabled** in your Hyprland `decoration` settings, or th
 |---|---|
 | `spotlight` | `toggle`, `clipboard`, `emoji`, `apps` |
 | `screenshot` | `region`, `screen`, `window` |
+| `missioncontrol` | `toggle`, `open`, `close`, `app` (App Exposé: the windows of the focused app, minimized ones at the bottom). Inside: three-finger sideways swipe or Ctrl+←/→ change desktop (while it is open the shell borrows Hyprland's 3-finger horizontal gesture and gives `action = "workspace"` back on close; `MACSHELL_MC_SWIPE=0` leaves it alone) |
 | `wallpapers` | `toggle`, `open`, `close` |
 | `switcher` | `next`, `prev`, `commit`, `cancel` |
 | `settings` | `open` (works even if both the bar and the Dock are disabled) |

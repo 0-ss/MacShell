@@ -62,6 +62,7 @@ var strings = {
     "Window": "Окно",
     "Help": "Справка",
     "Desktop": "Рабочий стол",
+    "New Desktop": "Новый рабочий стол",
     "New Terminal": "Новый терминал",
     "Open Home Folder": "Открыть домашнюю папку",
     "New Files Window": "Новое окно «Файлов»",

@@ -20,6 +20,14 @@ hl.bind("ALT + TAB",          hl.dsp.exec_cmd(qs .. "switcher next"))
 hl.bind("CTRL + ALT + W",     hl.dsp.exec_cmd(qs .. "wallpapers toggle"))
 hl.bind("PRINT",              hl.dsp.exec_cmd(qs .. "screenshot region"))
 
+-- Mission Control: swipe up with three fingers (again, or down, to leave); swipe down = the windows of the app you are in.
+-- A global shortcut of the shell (no process is started), fired by `start`: as soon as Hyprland recognises the swipe, not when the
+-- fingers are lifted. Needs Hyprland 0.55+ (Lua gestures). Inside Mission Control a three-finger sideways swipe changes desktop: the shell borrows
+-- the horizontal 3-finger gesture while it is open and gives Hyprland's `action = "workspace"` back when it closes.
+pcall(hl.gesture, { fingers = 3, direction = "up",   action = { start = function() hl.dispatch(hl.dsp.global("macshell:missionControl")) end } })
+pcall(hl.gesture, { fingers = 3, direction = "down", action = { start = function() hl.dispatch(hl.dsp.global("macshell:appExpose")) end } })
+hl.layer_rule({ name = "macmission", match = { namespace = "macmission" }, no_anim = true })   -- the view animates itself
+
 -- Hardware keys (laptop buttons too): volume, mute, brightness, media. MacShell handles them itself and shows its
 -- on-screen display. If the shell is not running, wpctl / brightnessctl do the work instead.
 -- "locked" keeps the keys working on the lock screen. Any earlier bind on the same key is dropped first, so a key never fires twice.
