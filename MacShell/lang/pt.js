@@ -755,7 +755,7 @@ var strings = {
     "Checking what is installed…": "Verificando o que está instalado…",
     "Cancelled: nothing was installed.": "Cancelado: nada foi instalado.",
     "Couldn't read the installer (": "Não foi possível ler o instalador (",
-    "Everything MacShell needs is installed.": "Tudo o que o MacShell precisa está instalado.",
+    "Everything MacShell needs is installed.": "Tudo de que o MacShell precisa está instalado.",
     "Something went wrong (see above). Nothing you had was removed.": "Algo deu errado (veja acima). Nada do que você tinha foi removido.",
     " From the AUR, still to install: ": " Do AUR, ainda por instalar: ",
     "This installs the programs MacShell needs: the shell itself, wallpapers and video, screenshots, the system controls and its fonts.\n\n": "Isto instala os programas de que o MacShell precisa: o próprio shell, papéis de parede e vídeo, capturas de tela, os controles do sistema e as fontes.\n\n"
