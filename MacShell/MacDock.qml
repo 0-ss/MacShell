@@ -1484,9 +1484,9 @@ Scope {
                         subtitle: I18n.tr("Automatic follows the system language")
                         SSegmented {
                             t: pal
-                            readonly property var codes: ["auto", "en", "ru", "es"]
-                            model: ["Automatic", "English", "Русский", "Español"]
-                            segWidth: 88
+                            readonly property var codes: ["auto", "en", "ru", "es", "pt"]
+                            model: ["Automatic", "English", "Русский", "Español", "Português"]
+                            segWidth: 72
                             current: codes.indexOf(root.bar ? root.bar.language : "auto")
                             onPicked: i => { if (root.bar) root.bar.language = codes[i]; }
                         }
