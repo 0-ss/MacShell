@@ -4072,9 +4072,12 @@ Scope {
                             t: pal
                             text: I18n.tr("Install\u2026")
                             onClicked: {
-                                var inst = Quickshell.env("HOME") + "/.local/share/macshell/install.sh";
+                                var data = Quickshell.env("XDG_DATA_HOME") || (Quickshell.env("HOME") + "/.local/share");
+                                var inst = Quickshell.env("MACSHELL_INSTALL_SH") || (data + "/macshell/bin/macshell-install");
                                 var term = root.bar ? root.bar.terminal : "kitty";
-                                Quickshell.execDetached(["sh", "-c", term + " -e sh -c '\"$0\" --deps-only; echo; echo Press Enter to close; read x'", inst]);
+                                Quickshell.execDetached(["sh", "-c",
+                                    term + " -e sh -c 'if [ -f \"$1\" ]; then bash \"$1\" --deps-only; rc=$?; if [ \"$rc\" -ne 0 ]; then printf \"Dependency installer failed (exit %s)\\n\" \"$rc\"; fi; else printf \"MacShell installer not found: %s\\n\" \"$1\"; fi; echo; echo Press Enter to close; read x' sh \"$1\"",
+                                    "sh", inst]);
                             }
                         }
                     }
