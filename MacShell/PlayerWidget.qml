@@ -370,7 +370,7 @@ Item {
     Timer { id: seekHoldTimer; interval: 900; onTriggered: w.seekHold = false }
     readonly property string shownTitle: hasPlayer ? (title !== "" ? title : I18n.tr("Unknown Title")) : I18n.tr("Not Playing")
     readonly property string shownSub: hasPlayer ? (artist !== "" ? (album !== "" ? artist + " \u2014 " + album : artist) : album)
-                                                 : "Open a music app"
+                                                 : I18n.tr("Open a music app")
 
 
 

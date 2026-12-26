@@ -22,6 +22,16 @@ function tr(text) {
     return t !== undefined ? t : text;
 }
 
+// A text whose translation depends on where it is used ("Clear" is a sky here and a kind of glass there): the key is "context|text".
+// Without a translation the English text is returned.
+function trc(context, text) {
+    var d = dicts[code()], t = d ? d[context + "|" + text] : undefined;
+    return t !== undefined ? t : text;
+}
+
+// "monday" -> "Monday": many languages write day and month names in lower case, and here they stand alone
+function capital(s) { s = String(s); return s.charAt(0).toLocaleUpperCase() + s.slice(1); }
+
 // The locale for day and month names: the chosen language, or the system locale.
 function locale() {
     return Qt.uiLanguage !== "" ? Qt.locale(Qt.uiLanguage) : Qt.locale();

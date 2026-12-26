@@ -11,6 +11,7 @@
 import QtQuick
 import QtQuick.Effects
 import "Fonts.js" as Fonts
+import "I18n.js" as I18n
 
 Item {
     id: w
@@ -328,7 +329,7 @@ Item {
         Text {
             width: parent.width
             horizontalAlignment: w.isLarge ? Text.AlignRight : Text.AlignLeft
-            text: w.cond
+            text: I18n.trc("weather", w.cond)
             elide: Text.ElideRight
             color: w.fg
             font.family: Fonts.forWeight(Font.DemiBold, w.fam)
@@ -338,7 +339,7 @@ Item {
         Text {
             width: parent.width
             horizontalAlignment: w.isLarge ? Text.AlignRight : Text.AlignLeft
-            text: w.hasData ? ("H:" + w.hi + w.unitSuffix + " L:" + w.lo + w.unitSuffix) : " "
+            text: w.hasData ? (I18n.trc("weather", "H:") + w.hi + w.unitSuffix + " " + I18n.trc("weather", "L:") + w.lo + w.unitSuffix) : " "
             color: w.fg
             font.family: Fonts.forWeight(Font.DemiBold, w.fam)
             font.pixelSize: 14 * w.s
