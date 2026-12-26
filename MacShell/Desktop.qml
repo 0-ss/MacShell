@@ -531,7 +531,15 @@ Scope {
         rescan.restart();
     }
     Timer { id: rescan; interval: 400; onTriggered: root.scan() }
-    Timer { interval: 3000; repeat: true; running: root.enabled; triggeredOnStart: true; onTriggered: root.scan() }
+    // the folder is watched with inotify-tools, like the Trash in the Dock; without them it is read every 3 s
+    EventWatch {
+        id: folderWatch
+        active: root.enabled && root.dir !== ""
+        command: ["inotifywait", "-m", "-q", "-e", "create,delete,moved_to,moved_from,close_write,attrib", "--format", "x", root.dir]
+        settle: 250
+        onHappened: root.scan()
+    }
+    Timer { interval: folderWatch.alive ? 60000 : 3000; repeat: true; running: root.enabled; triggeredOnStart: true; onTriggered: root.scan() }
 
     Variants {
         model: root.enabled ? Quickshell.screens : []

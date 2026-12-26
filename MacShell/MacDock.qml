@@ -4446,7 +4446,8 @@ Scope {
     Process {
         id: trashWatch
         running: root.showTrash && root.trashReady && !root.trashPoll
-        command: ["inotifywait", "-m", "-q", "-e", "create", "-e", "delete", "-e", "moved_to", "-e", "moved_from", root.trashDir]
+        // setpriv: it ends together with the shell, whatever ends the shell (see EventWatch.qml)
+        command: ["sh", "-c", "setpriv --pdeathsig TERM true 2>/dev/null && exec setpriv --pdeathsig TERM -- \"$@\"; exec \"$@\"", "sh", "inotifywait", "-m", "-q", "-e", "create", "-e", "delete", "-e", "moved_to", "-e", "moved_from", root.trashDir]
         stdout: SplitParser { onRead: data => trashDebounce.restart() }
     }
     // Empty Trash: KDE's ktrash when it exists (it also cleans trashes on other drives and keeps Dolphin's trash icon in sync),
