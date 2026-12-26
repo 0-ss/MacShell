@@ -102,11 +102,8 @@ Scope {
     readonly property bool barLayerNeeded: barEnabled || spotlightEnabled || ccEnabled || notificationsEnabled
     property bool darkMode: true             // the resolved look (true = dark); follows appearanceMode
     property string appearanceMode: "dark"   // light | dark | auto (auto = light by day, dark by night)
-    // Panels (top bar menus / popovers, Spotlight, Control Center, notifications) are light or dark by what is BEHIND them
-    // (panelTone, measured live, see "Auto contrast" below); the Light / Dark / Auto setting is the fallback while nothing is
-    // measured yet and the tie-break when the backdrop is neither clearly bright nor clearly dark.
-    // Readability only ever changes the TEXT: panelDarkMode (glass tint, cards, borders) always follows the Light / Dark setting,
-    // while panelTextWhite (text + glyph colour) follows the measured backdrop.
+    // Panels (top bar menus / popovers, Spotlight, Control Center, notifications) follow the Light / Dark / Auto setting:
+    // panelDarkMode is the glass tint, cards and borders, panelTextWhite the text + glyph colour.
     readonly property bool panelDarkMode: darkMode
     // Light mode keeps dark text on its frosted-white glass whatever is behind it (white text on a light tint was the unreadable case);
     // the light glass gets a frosted veil instead (see GGlass), so it stays readable over dark wallpapers and windows too.
@@ -134,7 +131,7 @@ Scope {
     readonly property real uiScale: Math.max(0.5, Math.min(1.25, (uiScaleAuto ? autoUiScale : 1) * uiScaleManual))
     readonly property int barH: Math.max(14, Math.round(barHeight * uiScale))
     // The bar changed size: tiled windows move, so everything that captures the wallpaper / apps behind the bar and its popovers
-    // (window geometry, the live backdrop, the screen snapshot, the measured tone behind panels) is refreshed once Hyprland has settled.
+    // (window geometry, the live backdrop, the screen snapshot) is refreshed once Hyprland has settled.
     signal barRelayout()
     onBarHeightChanged: { if (settingsReady) barRelayoutT.restart(); }
     Timer {
@@ -178,14 +175,6 @@ Scope {
             + ", touchpad = { natural_scroll = " + b(tpNatural) + ", tap_to_click = " + b(tpTap) + ", disable_while_typing = " + b(tpDwt)
             + ", scroll_factor = " + tpScroll.toFixed(2) + " } } })"]);
     }
-    // ═════════ AUTO CONTRAST ═════════
-    // One measuring script (assets/tone.sh) grabs the real screen (wallpaper + every window) and reports brightness + spread.
-    //  • bar: the strip behind the bar → barTone (text / glyphs / glass of the bar and its buttons)
-    //  • panels: the area behind the open menu / Control Center / Spotlight → panelTone. While a panel is open the area AROUND
-    //    it is re-measured continuously (the panel itself is left out), so opening, closing, moving or switching apps behind it
-    //    flips it between light and dark by itself.
-    // The choice is made by worst-case contrast (white text on the brightest part vs dark text on the darkest part, spread
-    // included), with hysteresis so it never flickers, and falls back to the system look when both read equally well.
     // ═════════ UPDATE CHECK ═════════
     // Only ASKS whether a newer MacShell exists (assets/check-update.sh: the latest release, else VERSION on the main branch of
     // github.com/0-ss/MacShell, compared with the VERSION file of this install). It never downloads or installs anything:
@@ -230,88 +219,6 @@ Scope {
     readonly property string recentScript: decodeURIComponent(String(Qt.resolvedUrl("assets/recent-files.sh")).replace(/^file:\/\//, ""))
     readonly property string openPathScript: decodeURIComponent(String(Qt.resolvedUrl("assets/open-path.sh")).replace(/^file:\/\//, ""))
     readonly property string brightScript: decodeURIComponent(String(Qt.resolvedUrl("assets/brightness.sh")).replace(/^file:\/\//, ""))
-    readonly property string toneScript: decodeURIComponent(String(Qt.resolvedUrl("assets/tone.sh")).replace(/^file:\/\//, ""))
-    // cur: 1 = dark text now (bright backdrop), -1 = white text now, 0 = undecided; v/sd = brightness / spread 0..1
-    function pickTone(cur, v, sd, fresh) {
-        v = Math.max(0, Math.min(1, v)); sd = Math.max(0, Math.min(0.5, sd || 0));
-        var hi = Math.min(1, v + 0.6 * sd), lo = Math.max(0, v - 0.6 * sd);
-        var cw = 1.05 / (Math.pow(hi, 2.2) + 0.05);          // contrast of white text on the brightest part
-        var cd = (Math.pow(lo, 2.2) + 0.05) / 0.0623;         // contrast of dark text on the darkest part
-        if (!fresh && cur === 1) return cw > cd * 1.2 ? -1 : 1;
-        if (!fresh && cur === -1) return cd > cw * 1.2 ? 1 : -1;
-        if (Math.abs(cw - cd) < 0.08 * Math.max(cw, cd)) return darkMode ? -1 : 1;
-        return cd > cw ? 1 : -1;
-    }
-    property var tonePending: null
-    // measure a screen rect (logical coords, in a screen scr); inner (optional) = the panel's own rect, left out of the measurement.
-    function measureTone(sx, sy, sw, sh) { measureArea(null, Qt.rect(sx, sy, sw, sh), null, true); }
-    function measureArea(scr, rect, inner, fresh) {
-        if (!autoContrast) return;
-        var x = rect.x, y = rect.y, w = rect.width, h = rect.height;
-        if (scr) {                                           // clamp to the screen (grim refuses areas outside the outputs)
-            var x1 = Math.max(scr.x, x), y1 = Math.max(scr.y, y), x2 = Math.min(scr.x + scr.width, x + w), y2 = Math.min(scr.y + scr.height, y + h);
-            x = x1; y = y1; w = x2 - x1; h = y2 - y1;
-        }
-        if (w < 8 || h < 8) return;
-        var args = [Number(0.1), Math.round(x), Math.round(y), Math.round(w), Math.round(h)];
-        if (inner) args.push(Math.round(inner.x), Math.round(inner.y), Math.round(inner.width), Math.round(inner.height));
-        var req = { args: args, fresh: fresh === true };
-        if (panelToneProc.running) { tonePending = req; return; }
-        runPanelTone(req);
-    }
-    function runPanelTone(req) {
-        panelToneProc.fresh = req.fresh;
-        panelToneProc.command = ["sh", toneScript].concat(req.args.map(String));
-        panelToneProc.running = true;
-    }
-    // the area around a panel rect (what its glass shows), for measuring while the panel is open
-    function measureAround(scr, panelRect, fresh) {
-        var m = 160;
-        measureArea(scr, Qt.rect(panelRect.x - m, panelRect.y - m, panelRect.width + 2 * m, panelRect.height + 2 * m), panelRect, fresh);
-    }
-    Process {
-        id: panelToneProc
-        property bool fresh: false
-        stdout: StdioCollector {
-            onStreamFinished: {
-                var p = text.trim().split(/\s+/);
-                var v = parseFloat(p[0]), sd = parseFloat(p[1]);
-                if (isNaN(v)) return;
-                root.panelTone = root.pickTone(root.panelTone, v, isNaN(sd) ? 0 : sd, panelToneProc.fresh);
-            }
-        }
-        onRunningChanged: if (!running && root.tonePending) { var r = root.tonePending; root.tonePending = null; root.runPanelTone(r); }
-    }
-    // ── bar text colour: measure what is behind the bar strip (wallpaper + windows + the bar's own glass) ──
-    function measureBar() {
-        return;     // the bar is always dark now: nothing to measure behind it
-        var sc = Quickshell.screens && Quickshell.screens.length ? Quickshell.screens[0] : null;
-        if (!sc) return;
-        barToneProc.command = ["sh", toneScript, "0.25", String(Math.round(sc.x)), String(Math.round(sc.y)), String(Math.max(8, Math.round(sc.width))), String(Math.max(8, Math.round(barH)))];
-        barToneProc.running = true;
-    }
-    Timer { id: barToneT; interval: 350; onTriggered: root.measureBar() }          // debounce: after a resize / wallpaper / window change settles
-    Timer { interval: 1200; repeat: true; running: root.autoContrast && root.barEnabled && !root.gaming; onTriggered: root.measureBar() }
-    Connections {
-        target: root
-        function onBarHeightChanged() { barToneT.restart(); }
-        function onDarkModeChanged() { root.panelTone = 0; barToneT.restart(); }
-        function onBarEnabledChanged() { if (root.barEnabled) barToneT.restart(); }
-        function onWallpaperAccentChanged() { barToneT.restart(); }
-        function onGlassClientsChanged() { barToneT.restart(); }
-        function onAutoContrastChanged() { if (root.autoContrast) barToneT.restart(); else { root.barTone = 0; root.panelTone = 0; } }
-    }
-    Process {
-        id: barToneProc
-        stdout: StdioCollector {
-            onStreamFinished: {
-                var p = text.trim().split(/\s+/);
-                var v = parseFloat(p[0]), sd = parseFloat(p[1]);
-                if (isNaN(v)) return;
-                root.barTone = root.pickTone(root.barTone, v, isNaN(sd) ? 0 : sd, false);
-            }
-        }
-    }
     property bool lockArtBackground: true     // lock screen: blurred album art as the background while the cover is enlarged
     // lock screen clock (Settings → Lock Screen → Clock); MacLock reads these when it starts
     property string lockClockStyle: "glass"   // preset last picked: glass | classic | serif | liquid | thin | custom
@@ -411,7 +318,7 @@ Scope {
         "showSeconds", "showBatteryPercent", "showTray", "showSearch",
         "spotlightEnabled", "reduceMotion", "ccEnabled", "notificationsEnabled", "clockAppEnabled", "ccStyle", "barLogoMode", "barCustomLogoPath", "barWidgets", "weekStartsMonday", "terminal", "launcher",
         "filesCmd", "clipboardCmd", "appUsage", "clipHistory", "clipAutoPaste", "emojiRecent", "screenshotDir", "screenshotDesktop", "screenshotSave", "screenshotClipboard", "screenshotNotify", "nightTemp", "ccControls", "ccPos", "ccSizes", "ccMigRec", "wallpaperDir", "wallpaperFavs", "wallpaperCmd", "wallpaperVideo", "wpRestorePath", "uiSounds", "gamingMode", "gamingAuto", "ccMigGame", "lockArtBackground",
-        "lockClockStyle", "switcherStyle", "lockClockFont", "lockClockWeight", "lockClockMaterial", "lockClockIntensity", "lockClockTint", "lockClockDate", "autoContrast", "wallpaperAppearance", "wpPairLight", "wpPairDark",
+        "lockClockStyle", "switcherStyle", "lockClockFont", "lockClockWeight", "lockClockMaterial", "lockClockIntensity", "lockClockTint", "lockClockDate", "wallpaperAppearance", "wpPairLight", "wpPairDark",
         "notifDnd", "dnd", "nightOn", "keepAwake",
         "kbRepeatRate", "kbRepeatDelay", "mouseSens", "mouseNatural", "tpNatural", "tpTap", "tpDwt", "tpScroll"]
     // Optional bar widgets; tray and Spotlight use their existing showTray/showSearch settings.
@@ -648,20 +555,14 @@ Scope {
     }
 
     // ═════════════ PALETTE ═════════════
-    // Auto contrast: see "AUTO CONTRAST" above. panelTone: what is behind the open panel (1 bright, -1 dark, 0 not measured).
-    property bool autoContrast: true
-    property int panelTone: 0
     // System look (Settings → Appearance: Light / Dark / Auto): every panel follows it, like a normal OS, the Control Center
     // included (ccDark / ccPal are now just aliases of it, no longer measured from what is behind the panel).
-    readonly property bool effDark: panelDarkMode      // every panel palette (pal) follows the measured light / dark panel look
+    readonly property bool effDark: panelDarkMode      // every panel palette (pal) follows the light / dark panel look
     property real dk: effDark ? 1 : 0
     Behavior on dk { NumberAnimation { duration: 360; easing.type: Easing.OutCubic } }
     function mixc(l, d) { return Qt.rgba(l.r + (d.r - l.r) * dk, l.g + (d.g - l.g) * dk, l.b + (d.b - l.b) * dk, l.a + (d.a - l.a) * dk); }
     // ── Dynamic text colour (top bar, menus / popovers, Spotlight) ──
-    // The bar is clear glass over the wallpaper and the windows, so its text follows what is measured BEHIND it (barTone) and flips
-    // light/dark by itself. Menus and Spotlight keep their glass tint but flip their text when the measured backdrop would make the
-    // normal colour unreadable (panelTone). Colours cross-fade (ptk / btk: 1 = white text, 0 = dark text).
-    property int barTone: 0                   // measured behind the bar strip: 1 bright, -1 dark, 0 not measured yet
+    // Colours cross-fade when the look changes (ptk / btk: 1 = white text, 0 = dark text).
     // The top bar is always dark: white text / glyphs and a dark shade, in Light mode too (no light bar, no measuring behind it).
     readonly property bool barTextDark: false
     property real btk: barTextDark ? 0 : 1
@@ -5074,8 +4975,6 @@ Scope {
                     }
                 }
                 readonly property bool toastsShown: toastScreen && notifToasts.count > 0
-                // notifications arriving with no panel open: measure what's behind the banners
-                onToastsShownChanged: if (toastsShown && pop === "") root.measureTone(win.modelData.x + ui.width - 374, win.modelData.y + root.barH + 8, 364, 90)
 
                 function openTray(item, x) {
                     if (!item || !item.hasMenu) return;
@@ -5224,8 +5123,6 @@ Scope {
                 readonly property bool anyVisible: menuPop.visible || cc.visible || cal.visible || wifiPop.visible || btPop.visible || trayPop.visible || notifPop.visible || toastArea.visible || volPop.visible || kbPop.visible
                 onAnyVisibleChanged: root.popCount += (anyVisible ? 1 : -1)
                 onPopChanged: {
-                    if (pop !== "" && pop !== "spot") toneT.restart();
-                    if (pop === "spot" && ui.toastScreen) spotToneT.restart();      // measured once the open animation is over (see spotToneT)
                     armed = "";
                     wifiPrompt = "";
                     spHoverLabel = "";
@@ -5240,13 +5137,6 @@ Scope {
                         spInput.text = ""; appsInput.text = ""; clipInput.text = ""; emojiInput.text = "";
                         spFocusTimer.restart();
                     }
-                }
-                // grim + ImageMagick are started 330 ms after Spotlight opens, not at the first frame: spawning them in the middle of the pop
-                // animation (together with a compositor screen copy) made it hitch
-                Timer {
-                    id: spotToneT
-                    interval: 330
-                    onTriggered: if (ui.pop === "spot" && ui.toastScreen) root.measureTone(win.modelData.x + ui.width / 2 - 320, win.modelData.y + ui.height * 0.4 - 30, 640, 60)
                 }
                 Connections {
                     target: root
@@ -5334,24 +5224,14 @@ Scope {
                     function grab() { if (captureSource && typeof captureFrame === "function") { captureFrame(); takenAt = Date.now(); } }
                 }
                 property bool snapFresh: false
-                // a moment after a popover starts opening (its rect is known), measure what's behind it
-                Timer {
-                    id: toneT; interval: 20
-                    onTriggered: {
-                        var r = ui.glassRect;
-                        if (r.width <= 0) return;
-                        root.measureTone(win.modelData.x + r.x + 64, win.modelData.y + r.y + 64, r.width - 128, r.height - 128);
-                    }
-                }
-                // the bar changed size: the old whole-screen snapshot shows the windows where they WERE, so drop it, take a new one if
-                // the pointer is on the bar, and re-measure what is behind the open panel
+                // the bar changed size: the old whole-screen snapshot shows the windows where they WERE, so drop it and take a
+                // new one if the pointer is on the bar
                 Connections {
                     target: root
                     function onBarRelayout() {
                         screenSnap.takenAt = 0;
                         ui.snapFresh = false;
-                        if (ui.pop !== "" && ui.pop !== "spot") toneT.restart();
-                        else if (barHover.hovered && ui.pop === "") screenSnap.grab();
+                        if (barHover.hovered && ui.pop === "") screenSnap.grab();
                     }
                 }
                 // The live backdrop (wallpaper + desktop widgets + live window captures) is always the source, so a window dragged
@@ -9575,23 +9455,6 @@ Scope {
             Timer { interval: 420; running: spotWin.openish && !spotWin.glassGo; onTriggered: spotWin.glassGo = true }
             mask: Region { item: spotWin.openish ? spotRoot : spotNoInput }
             Item { id: spotNoInput; width: 0; height: 0 }
-            // Auto contrast, live: while a panel (menu, Control Center, Spotlight) is open on this screen, the area around it is
-            // re-measured, so opening / closing / switching apps behind it flips it light <-> dark. Windows opening or closing
-            // trigger a measurement at once; otherwise it polls.
-            function panelRect() {
-                if (ui.pop === "spot") return Qt.rect(perScreen.modelData.x + spot.x, perScreen.modelData.y + spot.y, spot.width, spot.height);
-                var r = ui.glassRect;
-                if (r.width <= 128) return null;
-                return Qt.rect(perScreen.modelData.x + r.x + 64, perScreen.modelData.y + r.y + 64, r.width - 128, r.height - 128);
-            }
-            function measureLive() {
-                if (!root.autoContrast || ui.pop === "" || !ui.toastScreen) return;
-                var pr = panelRect();
-                if (pr) root.measureAround(perScreen.modelData, pr, false);
-            }
-            Timer { interval: 700; repeat: true; running: root.autoContrast && ui.pop !== "" && ui.toastScreen; onTriggered: spotWin.measureLive() }
-            Timer { id: liveKick; interval: 450; onTriggered: spotWin.measureLive() }
-            Connections { target: root; function onGlassClientsChanged() { if (ui.pop !== "") liveKick.restart(); } }
             anchors { left: true; right: true; top: true; bottom: true }
             color: "transparent"
             exclusionMode: ExclusionMode.Ignore
