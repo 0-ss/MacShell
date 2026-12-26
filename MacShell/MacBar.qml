@@ -4017,8 +4017,8 @@ Scope {
     // shows again. One check per window event (open / close / move / workspace / fullscreen), nothing in between.
     readonly property bool videoWall: wallpaperVideo !== ""
     property var wallPaused: ({})          // output → paused (video wallpaper)
-    // output → its desktop is completely hidden behind windows (or one is fullscreen). Always tracked: the desktop
-    // widgets stop drawing on covered screens (culling), and a video wallpaper pauses there.
+    // output → its desktop is completely hidden behind windows (or one is fullscreen): a video wallpaper pauses there, on the desktop
+    // and in the glass. Only tracked while there is a video.
     property var screenCovered: ({})
     // output → a window is FULLSCREEN there: only then do the desktop widgets stop drawing (a focused or tiled
     // window that merely covers the desktop keeps them alive)
@@ -4056,7 +4056,8 @@ Scope {
             }
         }
     }
-    Timer { id: coverDelay; interval: 300; onTriggered: if (!coverProbe.running) coverProbe.running = true }
+    // only a video needs to know (it is paused where nobody sees it): with a picture as the wallpaper there is nothing to ask
+    Timer { id: coverDelay; interval: 300; onTriggered: if (root.videoWall && !coverProbe.running) coverProbe.running = true }
     Timer { interval: 1500; running: true; onTriggered: coverDelay.restart() }      // first check after start-up
     onVideoWallChanged: { wallPaused = ({}); if (videoWall) coverDelay.restart(); }
     Connections {
@@ -4154,11 +4155,19 @@ Scope {
             }
         }
     }
-    Timer { id: gameProbeDelay; interval: 250; onTriggered: if (!gameProbe.running) gameProbe.running = true }
+    // A game is a fullscreen window: hyprctl is only asked when there is one, going by the window list the shell already keeps
+    function maybeGame() {
+        if (gamingAutoActive || !hub || !hub.geoLive) return true;
+        for (var i = 0; i < glassClients.length; i++) if (glassClients[i].fullscreen) return true;
+        return false;
+    }
+    property bool askGame: false             // something entered or left fullscreen: the list may not say so yet
+    Timer { id: gameProbeDelay; interval: 250; onTriggered: if (!gameProbe.running && (root.askGame || root.maybeGame())) { root.askGame = false; gameProbe.running = true; } }
     Connections {
         target: Hyprland
         function onRawEvent(event) {
             var n = event.name;
+            if (n === "fullscreen") root.askGame = true;
             if (n === "fullscreen" || n === "activewindowv2" || n === "closewindow" || n === "workspacev2") gameProbeDelay.restart();
         }
     }
