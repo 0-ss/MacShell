@@ -81,7 +81,9 @@ ShellRoot {
         // The glass no longer pauses while windows open / close (that made it lazy when a bunch of tiled terminals were opened / closed:
         // every open or close froze the whole backdrop for 350 ms, and a series of them kept it frozen). Only a close the shell itself is about
         // to send (preClose) and gaming pause it. MACSHELL_CHURNPAUSE=1 (environment) brings the old pause back.
-        readonly property bool glassHold: (churn && Quickshell.env("MACSHELL_CHURNPAUSE") !== "0") || storm || preClose || macBar.gaming
+        // while Mission Control is on screen it covers the glass of the bar and the Dock: nothing to capture for them
+        readonly property bool missionUp: missionControl.shown
+        readonly property bool glassHold: missionUp || (churn && Quickshell.env("MACSHELL_CHURNPAUSE") !== "0") || storm || preClose || macBar.gaming
         property bool captureCut: false
         // ── capture storm ──
         // Windows opening / closing / re-tiling make Hyprland fail the frames that are in flight, and every failed capture is a context that is
@@ -100,7 +102,7 @@ ShellRoot {
         // (before the toplevel is destroyed, so no frame is ever aborted in flight). Everything else keeps running.
         // The menu bar's glass (Control Center, menus, popovers) is the part the person is LOOKING at while windows tile, so it only sits
         // out for a close the shell itself sends and for gaming: no churn pause, no storm pause. Its streams exist only while a popover is open.
-        readonly property bool barHold: preClose || macBar.gaming || (churn && Quickshell.env("MACSHELL_CHURNPAUSE") === "1")
+        readonly property bool barHold: missionUp || preClose || macBar.gaming || (churn && Quickshell.env("MACSHELL_CHURNPAUSE") === "1")
         readonly property bool previewHold: !windowCapture || storm || preClose || macBar.gaming
         property var closingWins: ({})
         onCaptureHoldChanged: { if (captureHold) cutDelay.restart(); else { cutDelay.stop(); captureCut = false; } }
@@ -371,6 +373,8 @@ ShellRoot {
     // The Settings toggle governs the app; a manual components.json override wins when present.
     ClockApp { id: clockApp; hub: sharedHub; appEnabled: clockApp.manualOverride ? clockApp.manualVal : macBar.clockAppEnabled }
     AboutApp { id: aboutApp; hub: sharedHub }
+    // Mission Control / App Exposé (three-finger swipe up / down, or  qs -c MacShell ipc call missioncontrol toggle)
+    MissionControl { id: missionControl; hub: sharedHub }
 
     Component.onCompleted: {
         sharedHub.bar = macBar;
