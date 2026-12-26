@@ -5315,7 +5315,8 @@ Scope {
                     sourceComponent: backdropComp
                     onLoaded: {
                         item.region = Qt.binding(function () { return ui.glassRect; });
-                        item.needed = Qt.binding(function () { return ui.anyVisible || root.barGlass || levelOsd.visible || ui.pop !== ""; });
+                        item.needed = Qt.binding(function () { return ui.anyVisible || root.barGlass || (ui.pop !== "" && ui.pop !== "spot"); });
+                        item.inUse = Qt.binding(function () { return ui.anyVisible; });
                     }
                 }
                 // ── Layered glass, cheaply: one snapshot of the WHOLE screen (wallpaper, widgets, every window and layer) ──
@@ -5389,6 +5390,11 @@ Scope {
                         // false = nothing is drawing the glass right now (no menu open, no glass bar, no volume popup): the flattened copy below then
                         // stops re-rendering the whole screen every frame (with real-time glass every window streams, so it used to do that all day)
                         property bool needed: true
+                        // true while the glass that shows THIS backdrop is open (set by its Loader; there is one backdrop per glass window). Any open
+                        // panel used to put all of them to work: with Spotlight open, the menu bar's one captured every window four times a second too.
+                        property bool inUse: bd.hostShown
+                        // inUse, but only once an opening animation is over (Spotlight): the window streams start then
+                        property bool streaming: inUse
                         x: 0; y: 0
                         width: win.modelData.width
                         height: win.modelData.height
@@ -5537,7 +5543,7 @@ Scope {
                                     id: sv
                                     anchors.fill: parent
                                     placeholder: root.darkMode ? "#1e1e20" : "#f2f2f7"
-                                    glassOn: ui.anyVisible || root.barGlass || levelOsd.visible || spotWin.openish || swWin.visible || wpWin.visible
+                                    glassOn: flatRoot.inUse || root.barGlass
                                     want: gw.tl
                                     // While a screen recording / screen share runs the window captures sit out (root.captureQuiet). `hush` follows it
                                     // with a random 0.6 s spread, so dozens of captures never start or stop in the same instant (that burst, with a
@@ -5554,7 +5560,7 @@ Scope {
                                     // hidden right now (Spotlight, switcher, ...) are only kept warm with slow single captures.
                                     // While recording only the windows behind visible glass stay live (so the glass is real-time exactly where you see it,
                                     // e.g. a video behind the Control Center), every other window sits out.
-                                    wantLive: !gw.gone && !root.captureHeld && bd.hostShown && (!sv.hush || gw.onGlass) && (root.glassRealtime || ui.anyVisible || levelOsd.visible || spotWin.glassGo || swWin.visible || wpWin.visible)
+                                    wantLive: !gw.gone && !root.captureHeld && bd.hostShown && (!sv.hush || gw.onGlass) && (root.glassRealtime || flatRoot.streaming)
                                     // a panel / menu just opened: every stream behind it starts afresh (a stream that died while the windows were
                                     // re-tiled would otherwise leave the wallpaper behind the glass), and while it stays open the windows behind it
                                     // are re-armed now and then, so the glass keeps following them (opening an app next to them, a resize, ...)
@@ -5581,12 +5587,11 @@ Scope {
                                     // while recording only a backdrop that is actually on screen refreshes, slowly
                                     // Where glass is on screen (a popover, the OSD, Spotlight, the liquid bar strip) the picture refreshes at 4 Hz as
                                     // before; windows that no glass is looking at stay warm at 0.7 Hz (their stream starts the moment glass opens).
-                                    readonly property bool busy: ui.anyVisible || levelOsd.visible || spotWin.openish || swWin.visible || wpWin.visible
-                                                                 || (root.barGlass && gw.y < root.barH + 40)
+                                    readonly property bool busy: flatRoot.inUse || (root.barGlass && gw.y < root.barH + 40)
                                     Timer {
                                         interval: sv.hush ? 1500 : (bd.hostShown ? (sv.busy ? 250 : 1500) : 1000); repeat: true
                                         running: !root.captureHeld && !sv.wantLive && sv.armed
-                                                 && (!sv.hush || (bd.hostShown && (ui.anyVisible || levelOsd.visible || spotWin.openish || swWin.visible || wpWin.visible)))
+                                                 && (!sv.hush || (bd.hostShown && flatRoot.inUse))
                                         onTriggered: sv.snap()
                                     }
                                 }
@@ -9609,6 +9614,8 @@ Scope {
                     active: root.liquidActive          // stays loaded (warm) so the window opens on ready-made frames
                     sourceComponent: backdropComp
                     onLoaded: { item.hostShown = Qt.binding(function () { return !root.gaming; });
+                                item.inUse = Qt.binding(function () { return spotWin.openish; });
+                                item.streaming = Qt.binding(function () { return spotWin.glassGo; });
                                 item.region = Qt.binding(function () { return Qt.rect(spot.x - 128, spot.y - 128, spot.width + 256, spot.height + 256); }); }
                 }
 
