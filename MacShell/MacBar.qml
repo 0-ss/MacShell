@@ -711,8 +711,15 @@ Scope {
             }
         }
     }
+    // gsettings tells about a change by itself; asking every 3 s is only for a system where the watcher does not run
+    EventWatch {
+        id: schemeWatch
+        command: ["gsettings", "monitor", "org.gnome.desktop.interface", "color-scheme"]
+        settle: 50
+        onHappened: if (!gsettingsSchemeProc.running) gsettingsSchemeProc.running = true
+    }
     Timer {
-        interval: 3000; repeat: true; running: true; triggeredOnStart: true
+        interval: schemeWatch.alive ? 60000 : 3000; repeat: true; running: true; triggeredOnStart: true
         onTriggered: if (!gsettingsSchemeProc.running) gsettingsSchemeProc.running = true
     }
     QtObject {
@@ -2685,7 +2692,12 @@ Scope {
         settleTimer.restart();
     }
     Timer { id: settleTimer; interval: 900; onTriggered: { root.refreshWifi(); root.refreshBt(); } }
-    Timer { interval: 6000; repeat: true; running: true; triggeredOnStart: true; onTriggered: { root.refreshWifi(); root.refreshBt(); } }
+    // NetworkManager and BlueZ announce what changes (radio on / off, connected, battery of a headset...). With the watchers up, the slow
+    // round is for what is not announced (the signal strength); without them it is every 6 s.
+    EventWatch { id: wifiWatch; command: ["nmcli", "monitor"]; settle: 400; onHappened: root.refreshWifi() }
+    EventWatch { id: btWatch; command: ["gdbus", "monitor", "--system", "--dest", "org.bluez"]; settle: 1000; onHappened: root.refreshBt() }
+    Timer { interval: wifiWatch.alive ? 60000 : 6000; repeat: true; running: true; triggeredOnStart: true; onTriggered: root.refreshWifi() }
+    Timer { interval: btWatch.alive ? 60000 : 6000; repeat: true; running: true; triggeredOnStart: true; onTriggered: root.refreshBt() }
 
     // brightness
     property real brightness: 0.5
@@ -2753,7 +2765,17 @@ Scope {
         brightApply.restart();
         showOsd("brightness", brightness);
     }
-    Timer { interval: root.brightMode === "bl" ? 850 : 10000; repeat: true; running: root.brightMode !== "ddc"; onTriggered: root.refreshBrightness() }
+    // a laptop backlight: udev reports the changes the kernel knows about (the keys, brightnessctl, another program). Firmware that changes it
+    // behind the kernel's back is caught by the slow round, and whenever the Control Center opens.
+    EventWatch {
+        id: brightWatch
+        active: root.brightMode === "bl"
+        command: ["udevadm", "monitor", "--udev", "--subsystem-match=backlight"]
+        match: " change "
+        settle: 100
+        onHappened: root.refreshBrightness()
+    }
+    Timer { interval: brightWatch.alive ? 60000 : (root.brightMode === "bl" ? 850 : 10000); repeat: true; running: root.brightMode !== "ddc"; onTriggered: root.refreshBrightness() }
     // ═════════════ KEYBOARD LAYOUT ═════════════
     // Hyprland's event gives an immediate update; a small reconciliation poll handles dropped events and
     // keyboards whose active keymap changes without a usable activelayout payload.
@@ -5230,6 +5252,7 @@ Scope {
                     wifiPrompt = "";
                     spHoverLabel = "";
                     if (pop !== "cc") ccEdit = false;
+                    else root.refreshBrightness();
                     if (pop !== "cc") ccPage = "";
                     root.notifOpen = (pop === "notif");
                     if (root.notifOpen) root.notifUnread = 0;
