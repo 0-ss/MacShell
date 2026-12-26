@@ -192,7 +192,7 @@ Scope {
     property bool glassDebug: false       // settings.json only: draw the raw Liquid Glass backdrop texture
     property string wallpaperPath: ""    // optional override for the wallpaper the Liquid Glass refracts
     property real glassOpacity: 0.42     // 0 = fully clear; below the layerrule's ignore_alpha (0.2) the blur turns off
-    // "smart"  = hide while a non-floating window is open on that monitor's workspace
+    // "smart"  = hide while a tiled window is open on that monitor's workspace, or a floating one lies over the Dock
     // "always" = always auto-hide, "never" = always visible and reserves space
     property string hideMode: "smart"
     property bool showTrash: true
@@ -2392,7 +2392,7 @@ Scope {
                     SRow {
                         t: pal
                         title: I18n.tr("Automatically hide and show the Dock")
-                        subtitle: root.hideMode === "smart" ? I18n.tr("Hides only while a tiled window needs the space")
+                        subtitle: root.hideMode === "smart" ? I18n.tr("Hides only while a window needs the space")
                                 : (root.hideMode === "always" ? "Always hidden until the pointer touches the screen edge"
                                                               : I18n.tr("Always visible and reserves screen space"))
                         SSegmented {
@@ -4856,37 +4856,59 @@ Scope {
 
     // live window geometry for the backdrop compositor (polled only while Liquid Glass is on)
     readonly property var glassClients: hub ? hub.glassClients : []
-    Binding { target: root.hub; property: "dockWantsGeo"; value: root.liquidActive && (root.dockEnabled || prefsWindow.visible) }
+    Binding { target: root.hub; property: "dockWantsGeo"; value: (root.liquidActive && (root.dockEnabled || prefsWindow.visible)) || root.followWindows }
     // window captures are admitted by the shared gate in shell.qml (hub.tlFor): 0.2 s after a window appears, one every 110 ms
 
-    // ── smart hide: which monitors have a non-floating window on their active workspace ──
+    // ── smart hide: which monitors have a window that needs the Dock's space on their active workspace ──
+    // Dragging a floating window sends no event, so smart hide follows the window list the shell shares with the glass. That also saves two
+    // hyprctl runs after every event; they are still used when the list is not being kept up to date (Game Mode, no fast path).
+    // Without any glass nothing reads that list, so it is only asked for while there is a floating window to follow.
+    property bool floating: false
+    readonly property bool followWindows: root.dockEnabled && root.hideMode === "smart" && root.floating && !(root.bar && root.bar.gaming)
+    readonly property bool windowsLive: !!root.hub && root.hub.ipcOk && !root.hub.ipcBroken && (root.hub.barWantsGeo || root.hub.dockWantsGeo)
+    onGlassClientsChanged: if (windowsLive) refreshBusy()
+    onWindowsLiveChanged: refreshBusy()
+    onHideModeChanged: refreshBusy()
+    onTotalW0Changed: if (windowsLive) busyDebounce.restart()
     property var busyMonitors: ({})
     property var monData: []
     property bool refreshPending: false
 
     function refreshBusy() {
+        if (windowsLive && hub.monData.length > 0) { monData = hub.monData; computeBusy(hub.glassClients); return; }
         if (monProc.running || clientProc.running) { refreshPending = true; return; }
         monProc.running = true;
     }
 
-    // Match the 0.3.0 method: recompute directly from hyprctl's monitor/client snapshot after each compositor event.
+    // A tiled window always counts. A floating one (maximized and fullscreen windows of a floating layout included) only when it reaches the
+    // strip where the Dock rests, and not MacShell's own: the Dock has to stay in view while its size is changed in Settings.
     function computeBusy(clients) {
         if (!Array.isArray(clients)) clients = [];
-        var busy = {};
+        var busy = {}, dockW = totalW0 + hPad * 2, anyFloating = false;
         for (var m = 0; m < monData.length; m++) {
             var mon = monData[m];
             if (!mon || mon.id === undefined || !mon.name) continue;
             var ids = [mon.activeWorkspace && mon.activeWorkspace.id !== undefined ? mon.activeWorkspace.id : -999];
             if (mon.specialWorkspace && mon.specialWorkspace.id !== undefined && mon.specialWorkspace.id !== 0) ids.push(mon.specialWorkspace.id);
+            var turned = mon.transform % 2 === 1, sc = mon.scale || 1;
+            var monW = (turned ? mon.height : mon.width) / sc, monH = (turned ? mon.width : mon.height) / sc;
+            var left = mon.x + (monW - dockW) / 2, top = mon.y + monH - margin - bgHeight;
             for (var c = 0; c < clients.length; c++) {
                 var cl = clients[c];
-                if (!cl || cl.floating || !cl.mapped || cl.hidden) continue;
+                if (!cl || !cl.mapped || cl.hidden) continue;
                 if (cl.monitor !== mon.id) continue;
                 if (!cl.workspace || cl.workspace.id === undefined) continue;
-                if (ids.indexOf(cl.workspace.id) >= 0) { busy[mon.name] = true; break; }
+                if (ids.indexOf(cl.workspace.id) < 0) continue;
+                if (cl.floating) {
+                    if (cl["class"] === "org.quickshell") continue;
+                    anyFloating = true;
+                    if (!cl.at || !cl.size || cl.at[0] >= left + dockW || cl.at[0] + cl.size[0] <= left || cl.at[1] >= mon.y + monH || cl.at[1] + cl.size[1] <= top) continue;
+                }
+                busy[mon.name] = true;
             }
         }
-        busyMonitors = busy;
+        root.floating = anyFloating;
+        if (JSON.stringify(busy) !== JSON.stringify(busyMonitors)) busyMonitors = busy;
     }
 
     Process {
