@@ -9,6 +9,7 @@ config="$hypr_dir/hypridle.conf"
 lock_cmd="sh $cfg_home/quickshell/MacLock/lock-via-ipc.sh"
 mkdir -p "$hypr_dir"
 
+before=$(cksum "$config" 2>/dev/null || true)
 python3 - "$config" "$lock_cmd" <<'PY'
 import os
 import re
@@ -22,10 +23,17 @@ try:
 except FileNotFoundError:
     original = ""
 
-if lock_cmd in original:
+lines = original.splitlines()
+# the hook may have been written by hand with ~ or $HOME: the script name is what counts
+hooked = any(re.match(r"^\s*before_sleep_cmd\s*=.*MacLock/lock-via-ipc\.sh", line) for line in lines)
+# inhibit_sleep = 3: Hypridle holds the suspend back until the session really is locked (for as long as logind lets it: 5 s). Its default (2) only does that when the command
+# mentions "hyprlock"; with MacLock the computer went to sleep first, and woke up with the desktop in view before the lock appeared.
+# A value the user chose is left alone.
+waits = any(re.match(r"^\s*inhibit_sleep\s*=", line) for line in lines)
+
+if hooked and waits:
     changed = original
 else:
-    lines = original.splitlines()
     start = end = None
     depth = 0
     for i, line in enumerate(lines):
@@ -43,11 +51,15 @@ else:
     if start is None:
         if original and not original.endswith("\n"):
             lines.append("")
-        lines.extend(["general {", f"    before_sleep_cmd = {lock_cmd}", "}"])
-    else:
-        if end is None:
-            lines.append("}")
-            end = len(lines) - 1
+        lines.append("general {")
+        start = len(lines) - 1
+    if end is None:
+        lines.append("}")
+        end = len(lines) - 1
+    if not waits:
+        lines.insert(end, "    inhibit_sleep = 3")
+        end += 1
+    if not hooked:
         hook_idx = None
         for i in range(start + 1, end):
             if re.match(r"^\s*before_sleep_cmd\s*=", lines[i]):
@@ -80,9 +92,20 @@ if changed != original:
         if os.path.exists(tmp):
             os.unlink(tmp)
 PY
+changed=no
+[ "$(cksum "$config" 2>/dev/null || true)" = "$before" ] || changed=yes
 
-# MacShell starts Hypridle itself; restart it so the newly written hook takes effect.
+# MacShell starts Hypridle itself, unless it already runs, or the user's own hypridle.service does that job: a second one next to it would run
+# every timeout twice. A running one is only restarted for a changed file.
 if command -v hypridle >/dev/null 2>&1; then
-    pkill -x hypridle 2>/dev/null || true
-    (hypridle >/dev/null 2>&1 &) 
+    if systemctl --user is-active --quiet hypridle.service 2>/dev/null; then
+        [ "$changed" = no ] || systemctl --user restart hypridle.service || true
+    elif [ "$changed" = no ] && pgrep -u "$(id -u)" -x hypridle >/dev/null 2>&1; then
+        :
+    else
+        pkill -u "$(id -u)" -x hypridle 2>/dev/null || true
+        if systemctl --user is-enabled --quiet hypridle.service 2>/dev/null; then systemctl --user start hypridle.service 2>/dev/null || true; fi
+        # "start" also succeeds when a condition of the unit is not met (no WAYLAND_DISPLAY in the user manager) and nothing runs
+        systemctl --user is-active --quiet hypridle.service 2>/dev/null || (hypridle >/dev/null 2>&1 &)
+    fi
 fi
