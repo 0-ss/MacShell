@@ -4038,7 +4038,10 @@ Scope {
                         var c = o.c[j];
                         if (!c.mapped || c.hidden || c.monitor !== m.id || c.workspace.id !== ws) continue;
                         if (c.fullscreen > 0 || c.fullscreen === true) { full = true; break; }
-                        if (!c.floating) area += Math.min(c.size[0], mw) * Math.min(c.size[1], mh);
+                        // the part of it that is on this screen (a floating window can hang over the edge)
+                        var covers = Math.max(0, Math.min(c.at[0] + c.size[0], m.x + mw) - Math.max(c.at[0], m.x)) * Math.max(0, Math.min(c.at[1] + c.size[1], m.y + mh) - Math.max(c.at[1], m.y));
+                        if (!c.floating) area += covers;
+                        else if (covers >= mw * mh * 0.86) area = Math.max(area, covers);       // one floating window over everything (they overlap: no sum)
                     }
                     next[m.name] = full || area >= mw * mh * 0.86;
                     fullMap[m.name] = full;
@@ -4050,7 +4053,7 @@ Scope {
                 for (var q in next) if (next[q] !== (root.screenCovered[q] === true)) same = false;
                 if (!same) root.screenCovered = next;
                 if (!root.videoWall) return;
-                for (var k in next) if (next[k] !== (root.wallPaused[k] === true))
+                for (var k in next) if (next[k] !== root.wallPaused[k])          // the first answer is always passed on, a plain "resume" too
                     Quickshell.execDetached([root.wallPauseScript, k, next[k] ? "pause" : "resume"]);
                 root.wallPaused = next;
             }
@@ -4059,6 +4062,7 @@ Scope {
     Timer { id: coverDelay; interval: 300; onTriggered: if (!coverProbe.running) coverProbe.running = true }
     Timer { interval: 1500; running: true; onTriggered: coverDelay.restart() }      // first check after start-up
     onVideoWallChanged: { wallPaused = ({}); if (videoWall) coverDelay.restart(); }
+    onGlassClientsChanged: if (videoWall) coverDelay.restart()       // dragging or resizing a floating window sends no event
     Connections {
         target: Hyprland
         function onRawEvent(event) {
@@ -4369,7 +4373,7 @@ Scope {
     readonly property var glassClients: hub ? hub.glassClients : []
     property int popCount: 0
     onBarEnabledChanged: { if (!barEnabled) popCount = 0; clipStart(); }
-    Binding { target: root.hub; property: "barWantsGeo"; value: root.liquidActive }
+    Binding { target: root.hub; property: "barWantsGeo"; value: root.liquidActive || (root.videoWall && !root.gaming) }
     // window captures are admitted by the shared gate in shell.qml (hub.tlFor): 0.2 s after a window appears, one every 110 ms
 
     Component.onCompleted: {

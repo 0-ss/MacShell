@@ -12,6 +12,7 @@
 state="$HOME/.config/macshell/wallpaper-video"
 cache="$HOME/.cache/macshell"
 mkdir -p "$HOME/.config/macshell" "$cache/frames" "$cache/anim"
+find "$cache/anim" -name '*.part.*' -mmin +120 -delete 2>/dev/null        # left behind by a conversion that was cut short
 
 # Intel render node (never the NVIDIA one, so the dGPU can stay asleep)
 igpu=""
@@ -45,7 +46,7 @@ preview_for() {
 glass_for() {
     k=$(key_of "$1"); g="$cache/anim/$k-glass.webp"
     [ -s "$g" ] || nice -n 15 ionice -c3 ffmpeg -loglevel error -y -i "$1" -an -vf "fps=15,scale=480:-2:flags=bilinear" \
-        -c:v libwebp_anim -lossless 0 -q:v 45 -compression_level 3 -loop 0 "$g.part.webp" </dev/null && mv -f "$g.part.webp" "$g"
+        -c:v libwebp_anim -lossless 0 -q:v 45 -compression_level 3 -loop 0 "$g.$$.part.webp" </dev/null && mv -f "$g.$$.part.webp" "$g"
     printf '%s' "$g"
 }
 
@@ -62,7 +63,7 @@ anim_for() {
     tw=$(target_width)
     out="$cache/anim/$(key_of "$1")-$tw.mp4"
     if [ ! -s "$out" ]; then
-        tmp="$out.part.mp4"
+        tmp="$out.$$.part.mp4"           # its own name: picking a wallpaper twice in a row made two ffmpeg write one file
         nice -n 15 ionice -c3 ffmpeg -loglevel error -y -i "$1" -an \
             -vf "scale='min($tw,iw)':-2:flags=lanczos,fps=30" \
             -c:v libx264 -preset faster -crf 21 -pix_fmt yuv420p -g 60 -movflags +faststart "$tmp" </dev/null \
@@ -110,7 +111,8 @@ start_video() {
                 fails=0
                 while [ "$(cat "$state" 2>/dev/null)" = "$src" ] && [ "$fails" -lt 5 ]; do
                     t=$(date +%s)
-                    mpvpaper -o "$opts input-ipc-server=$run/macshell-mpv-$out.sock" "$out" "$play" >/dev/null 2>&1 </dev/null
+                    p=no; [ "$(cat "$run/macshell-wall-$out" 2>/dev/null)" = pause ] && p=yes
+                    mpvpaper -o "$opts pause=$p input-ipc-server=$run/macshell-mpv-$out.sock" "$out" "$play" >/dev/null 2>&1 </dev/null
                     [ "$(cat "$state" 2>/dev/null)" = "$src" ] || exit 0
                     [ $(( $(date +%s) - t )) -lt 10 ] && fails=$((fails + 1)) || fails=0
                     sleep 1
