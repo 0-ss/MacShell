@@ -9,6 +9,7 @@
 import QtQuick
 import QtQuick.Effects
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Wayland
 import "I18n.js" as I18n
@@ -891,6 +892,8 @@ Scope {
                 DockGlassPanel {
                     id: dctx
                     shadow: false
+                    // the desktop lies below the windows and never sees a click on one of them (or on the bar and the Dock): that closes the menu too
+                    HyprlandFocusGrab { windows: [w]; active: dctx.open; onCleared: dctx.item = undefined }
                     property var item: undefined
                     readonly property bool open: item !== undefined
                     // no pop animation: the menu appears and disappears instantly

@@ -4981,6 +4981,8 @@ Scope {
             WlrLayershell.layer: WlrLayer.Top
 
             mask: Region { item: maskItem }
+            // This window only covers the bottom of the screen: a click above it has to close the right-click menu as well
+            HyprlandFocusGrab { windows: [win]; active: ui.menuOpen; onCleared: ui.menuItem = null }
 
             // the lifted item lives in its own full-screen, click-through overlay so it can go anywhere on the screen
             // (the Dock's own surface only covers the bottom of the screen — it used to be cut off half way up)
