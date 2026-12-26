@@ -379,6 +379,22 @@ ShellRoot {
         sharedHub.desktop = desktopIcons;
     }
 
+    // The keys (macshell.lua) come in through Hyprland's global shortcuts, over the Wayland connection that is already there. "qs ipc call" works
+    // too and stays for scripts, but it starts a whole Qt program for every press, and for every repeat of a held volume key.
+    GlobalShortcut { appid: "macshell"; name: "spotlight"; onPressed: macBar.search() }
+    GlobalShortcut { appid: "macshell"; name: "spotlight-clipboard"; onPressed: macBar.spotOpen("clip") }
+    GlobalShortcut { appid: "macshell"; name: "spotlight-emoji"; onPressed: macBar.spotOpen("emoji") }
+    GlobalShortcut { appid: "macshell"; name: "switcher"; onPressed: macBar.swNext(1) }
+    GlobalShortcut { appid: "macshell"; name: "settings"; onPressed: macDock.togglePrefs("general") }
+    GlobalShortcut { appid: "macshell"; name: "wallpapers"; onPressed: macBar.wpToggle() }
+    GlobalShortcut { appid: "macshell"; name: "screenshot-region"; onPressed: macBar.shotStart() }
+    GlobalShortcut { appid: "macshell"; name: "volume-up"; onPressed: macBar.hwVolume(0.05) }
+    GlobalShortcut { appid: "macshell"; name: "volume-down"; onPressed: macBar.hwVolume(-0.05) }
+    GlobalShortcut { appid: "macshell"; name: "mute"; onPressed: macBar.hwMute() }
+    GlobalShortcut { appid: "macshell"; name: "mic-mute"; onPressed: macBar.hwMicMute() }
+    GlobalShortcut { appid: "macshell"; name: "brightness-up"; onPressed: macBar.hwBrightness(0.05) }
+    GlobalShortcut { appid: "macshell"; name: "brightness-down"; onPressed: macBar.hwBrightness(-0.05) }
+
     // reopen settings even when both the Dock and the Menu Bar are disabled:
     //   qs -c MacShell ipc call settings open
     IpcHandler {
