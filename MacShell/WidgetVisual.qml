@@ -16,6 +16,7 @@ Item {
     property string sname: ""            // screen name
     property real sw: 1920
     property real sh: 1080
+    property bool ticking: true          // false: this copy is out of sight (the glass backdrop of a closed panel), so its clock stands still
         Component {
             id: weatherVisual
             WeatherWidget {
@@ -105,6 +106,7 @@ Item {
                 glassGrain: host.glassGrain
                 darkGlass: host.darkGlass
                 preview: false
+                ticking: v.ticking
                 editing: host.editing
                 onGlassFailed: host.glassState = "failed"
             }

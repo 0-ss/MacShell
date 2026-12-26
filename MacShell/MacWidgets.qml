@@ -783,13 +783,46 @@ Scope {
                         Behavior on height { enabled: ww.liveH < 0 && ww.settling; NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
                         Timer { id: settleT; interval: 200; onTriggered: ww.settling = false }
 
-                        WidgetVisual {
-                            id: visual
+                        // The clock's second ticks glide, 30 pictures a second, and Qt redraws the whole window for anything that moves in it: in this
+                        // full-screen layer that was the whole screen, all day long, in the shell and again in the compositor. So outside edit mode the
+                        // clock sits in a layer window of its own, as small as the widget.
+                        readonly property bool ownWindow: ww.wtype === "clock" && !root.editing
+                        property bool handedOver: false           // the copy in here stays until the small window is on screen, so nothing blinks
+                        onOwnWindowChanged: if (!ownWindow) handedOver = false
+                        Timer { interval: 400; running: ww.ownWindow && !ww.handedOver; onTriggered: ww.handedOver = true }
+
+                        Loader {
                             anchors.fill: parent
-                            host: root
-                            wtype: ww.wtype; wstyle: ww.wstyle; wsize: ww.wsize; wmode: ww.wmode; wsrc: ww.wsrc
-                            sx: ww.x; sy: ww.y
-                            sname: win.modelData.name; sw: win.modelData.width; sh: win.modelData.height
+                            active: !ww.ownWindow || !ww.handedOver
+                            sourceComponent: WidgetVisual {
+                                host: root
+                                wtype: ww.wtype; wstyle: ww.wstyle; wsize: ww.wsize; wmode: ww.wmode; wsrc: ww.wsrc
+                                sx: ww.x; sy: ww.y
+                                sname: win.modelData.name; sw: win.modelData.width; sh: win.modelData.height
+                            }
+                        }
+                        LazyLoader {
+                            active: ww.ownWindow
+                            PanelWindow {
+                                screen: win.modelData
+                                anchors { left: true; top: true }
+                                margins { left: Math.round(ww.x); top: Math.round(ww.y) }
+                                implicitWidth: Math.ceil(ww.width)
+                                implicitHeight: Math.ceil(ww.height)
+                                color: "transparent"
+                                exclusionMode: ExclusionMode.Ignore
+                                WlrLayershell.namespace: "macwidgets"
+                                WlrLayershell.layer: WlrLayer.Bottom
+                                WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+                                mask: Region { }                  // click-through, like the big layer
+                                WidgetVisual {
+                                    anchors.fill: parent
+                                    host: root
+                                    wtype: ww.wtype; wstyle: ww.wstyle; wsize: ww.wsize; wmode: ww.wmode; wsrc: ww.wsrc
+                                    sx: Math.round(ww.x); sy: Math.round(ww.y)
+                                    sname: win.modelData.name; sw: win.modelData.width; sh: win.modelData.height
+                                }
+                            }
                         }
 
                         scale: dragArea.pressed ? 1.03 : 1.0

@@ -69,12 +69,14 @@ Item {
     height: (isLarge ? 354 : 168) * scaleF
 
     property var now: new Date()
+    property bool ticking: true
+    onTickingChanged: if (ticking) w.now = new Date()
 
     // Update often enough that the second ticks glide smoothly.
     Timer {
         interval: 33
         repeat: true
-        running: !w.preview
+        running: !w.preview && w.ticking
         onTriggered: w.now = new Date()
     }
 
