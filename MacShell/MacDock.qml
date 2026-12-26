@@ -751,7 +751,13 @@ Scope {
         onVisibleChanged: if (visible) { root.registerSettingsRule(false); if (root.bar) { root.bar.updateDialogOpen = root.bar.updateState === "available"; root.bar.checkForUpdates(true); } showNormal(); applyScaledSize(); floatTries = 0; floatTimer.restart(); if (root.glassState === "idle") root.startGlass(); }
         property int floatTries: 0
         readonly property int preferredWidth: Math.round(800 * root.uiS)
-        readonly property int preferredHeight: Math.round(880 * root.uiS)
+        // never taller than the smallest screen, less the bar on top and as much below (the panes scroll): with a larger interface on a laptop
+        // panel the window reached under the bar and past the bottom edge
+        readonly property int preferredHeight: {
+            var h = Math.round(880 * root.uiS), sc = Quickshell.screens;
+            for (var i = 0; i < sc.length; i++) h = Math.min(h, sc[i].height - 2 * ((root.bar ? root.bar.barH : 28) + 10));
+            return Math.max(320, h);
+        }
         // the UI scale changed while the window is open: Hyprland keeps the old floating size (and its blur / shadow region), so
         // tell it the new size again
         // ── resize that only applies when you let go ──
