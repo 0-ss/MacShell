@@ -184,10 +184,34 @@ Scope {
         onTriggered: {
             var w = mc.pending; mc.pending = null;
             if (!w) return;
-            var sel = "address:0x" + w.addr, lua = "";
-            if (w.minimized && w.toWs > 0) lua += "hl.dispatch(hl.dsp.window.move({ workspace = \"" + w.toWs + "\", follow = false, window = \"" + sel + "\" })); ";
-            lua += "hl.dispatch(hl.dsp.focus({ window = \"" + sel + "\" })); hl.dispatch(hl.dsp.window.bring_to_top())";
-            Quickshell.execDetached(["hyprctl", "eval", lua]);
+            // waits inside Hyprland until the layer lets go of the keyboard, then focuses the window and raises it. Hyprland always draws
+            // tiled windows below floating ones: a tiled pick that is covered becomes floating at its own place and size. The windows
+            // covering it are left alone (minimizing them would take them out of Mission Control).
+            var lua = "function() local a = \"address:0x" + w.addr + "\"; local function go() ";
+            if (w.minimized && w.toWs > 0) lua += "hl.dispatch(hl.dsp.window.move({ workspace = \"" + w.toWs + "\", follow = false, window = a })); ";
+            lua += "hl.dispatch(hl.dsp.focus({ window = a })); hl.dispatch(hl.dsp.window.bring_to_top()); "
+                 + "local w = hl.get_window(a); "
+                 + "if w and not w.floating and (w.fullscreen or 0) == 0 and w.workspace and (w.workspace.id or 0) > 0 then "
+                 +   "local cov, x, y, ww, wh = false, w.at.x, w.at.y, w.size.x, w.size.y; "
+                 +   "for _, o in ipairs(hl.get_windows({ workspace = tostring(w.workspace.id) })) do "
+                 +     "if o.address ~= w.address and o.floating and not o.pinned and o.mapped and not o.hidden "
+                 +       "and o.at.x < x + ww and o.at.x + o.size.x > x and o.at.y < y + wh and o.at.y + o.size.y > y then cov = true end "
+                 +   "end; "
+                 +   "if cov then "
+                 +     "hl.dispatch(hl.dsp.window.float({ action = \"enable\", window = a })); "
+                 +     "hl.dispatch(hl.dsp.window.resize({ x = ww, y = wh, \"exact\", window = a })); "
+                 +     "hl.dispatch(hl.dsp.window.move({ x = x, y = y, \"exact\", window = a })); "
+                 +     "hl.dispatch(hl.dsp.focus({ window = a })); hl.dispatch(hl.dsp.window.bring_to_top()) "
+                 +   "end "
+                 + "end "
+                 + "end; "
+                 + "local function busy() for _, l in ipairs(hl.get_layers()) do "
+                 +   "if l.namespace == \"macmission\" and l.mapped and l.keyboard_interactivity ~= 0 then return true end end; return false end; "
+                 + "if not busy() then go() return end; "
+                 + "local n, tm = 0, nil; "
+                 + "tm = hl.timer(function() n = n + 1; if not busy() or n >= 40 then tm:set_enabled(false); go() end end, { timeout = 5, type = \"repeat\" }) "
+                 + "end";
+            Hyprland.dispatch(lua);
         }
     }
     function gotoWorkspace(id) {
