@@ -43,7 +43,6 @@ layout(std140, binding = 0) uniform buf {
 layout(binding = 1) uniform sampler2D src;
 
 const int   TAPS   = 24;
-const float GOLDEN = 2.39996323;
 
 // Natural blur, no "duplicated background" ghosts:
 //  * every tap reads a pre-blurred mip level sized to the gap between taps, so the taps overlap into one
@@ -67,30 +66,43 @@ float ign(vec2 p)
     return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
 }
 
+// The 24 taps, worked out once instead of per pixel: T(x, y, weight), with r = sqrt((i + 0.5) / TAPS), angle = (i + 0.5) * golden angle
+// (2.39996323), (x, y) = r * (cos, sin) and weight = exp(-2.2 * r * r). GLASS_WSUM is the sum of the weights.
+#define GLASS_TAPS(T) \
+    T(+0.0523043, +0.1345273, 0.9552011) T(-0.2241957, -0.1106177, 0.8715343) \
+    T(+0.3098853, -0.0902095, 0.7951960) T(-0.1982646, +0.3263809, 0.7255442) \
+    T(-0.0842176, -0.4247439, 0.6619932) T(+0.3858449, +0.2833556, 0.6040087) \
+    T(-0.5173730, +0.0562004, 0.5511031) T(+0.3690125, -0.4199164, 0.5028316) \
+    T(+0.0122971, +0.5949920, 0.4587882) T(-0.4344820, -0.4550371, 0.4186026) \
+    T(+0.6599594, +0.0441992, 0.3819368) T(-0.5405251, +0.4324341, 0.3484827) \
+    T(+0.1109936, -0.7131015, 0.3179588) T(+0.4155362, +0.6243634, 0.2901086) \
+    T(-0.7546418, -0.1862320, 0.2646978) T(+0.7053809, -0.3850599, 0.2415127) \
+    T(-0.2682784, +0.7845551, 0.2203584) T(-0.3420560, -0.7824093, 0.2010570) \
+    T(+0.8027281, +0.3556135, 0.1834463) T(-0.8543139, +0.2874852, 0.1673781) \
+    T(+0.4467845, -0.8090428, 0.1527173) T(+0.2222866, +0.9200120, 0.1393407) \
+    T(-0.8034231, -0.5403807, 0.1271357) T(+0.9784863, -0.1474152, 0.1159998)
+#define GLASS_WSUM 9.6969338
 vec4 blurredDisp(vec2 pItem, vec2 disp, float disperse, float rad)
 {
     float R   = max(rad, 0.5) * 1.5;                       // Gaussian reaches further than a flat disk
     float gap = R * sqrt(3.14159265 / float(TAPS));        // spacing between neighbouring taps, px
     float lod = clamp(log2(max(gap, 1.0)) + 0.35, 0.0, 6.0);
     float rot = ign(gl_FragCoord.xy) * 6.2831853;
-    vec4  acc = vec4(0.0);
-    float wsum = 0.0;
-    for (int i = 0; i < TAPS; ++i) {
-        float fi = float(i) + 0.5;
-        float r  = sqrt(fi / float(TAPS));
-        float a  = fi * GOLDEN + rot;
-        float w  = exp(-2.2 * r * r);
-        vec2  o  = vec2(cos(a), sin(a)) * r * R;
-        vec4  c;
-        c.r = backdropLod(pItem + o + disp * (1.0 + disperse), lod).r;
-        c.g = backdropLod(pItem + o + disp,                    lod).g;
-        c.b = backdropLod(pItem + o + disp * (1.0 - disperse), lod).b;
-        acc  += c * w;
-        wsum += w;
+    // the whole disk is turned by `rot`, so one sin / cos per pixel is enough
+    vec2  u = vec2(cos(rot), sin(rot)) * R, v = vec2(-u.y, u.x);
+    vec3  acc = vec3(0.0);
+    if (disp == vec2(0.0)) {
+        // flat part of the pane: nothing is refracted, the three colours fall on the same texel, so one read per tap does
+        #define GLASS_TAP1(x, y, w) acc += backdropLod(pItem + u * (x) + v * (y), lod).rgb * (w);
+        GLASS_TAPS(GLASS_TAP1)
+    } else {
+        vec2 pR = pItem + disp * (1.0 + disperse), pG = pItem + disp, pB = pItem + disp * (1.0 - disperse), o;
+        #define GLASS_TAP3(x, y, w) o = u * (x) + v * (y); acc += vec3(backdropLod(pR + o, lod).r, backdropLod(pG + o, lod).g, backdropLod(pB + o, lod).b) * (w);
+        GLASS_TAPS(GLASS_TAP3)
     }
     // alpha from one extra tap at the centre (backdrops are smooth, so sampling it per tap would not change anything)
     float alpha = backdropLod(pItem, lod).a;
-    return vec4(acc.rgb / wsum, alpha);
+    return vec4(acc / GLASS_WSUM, alpha);
 }
 
 float hash12(vec2 p)
