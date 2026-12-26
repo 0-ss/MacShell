@@ -76,35 +76,62 @@ Item {
     onVisibleChanged: if (visible) syncPos()
     Component.onCompleted: syncPos()
 
-    // ── soft shadow: drawn once (only the part outside the bubble is kept) ──
-    Canvas {
-        id: shadowCv
+    // ── soft shadow (only the part outside the bubble is kept) ──
+    // The outline is painted once, and softshadow.frag blurs it in two passes. A Canvas shadowBlur does the same sum on the CPU, one box per
+    // pixel and three times over: the whole shell stood still for it each time the Dock's hover label moved on to another icon.
+    Item {
+        id: shadowFx
         visible: gp.shadow
         x: -gp.sp; y: -gp.sp
-        width: gp.width + 2 * gp.sp
-        height: gp.height + 2 * gp.sp
-        onPaint: {
-            var ctx = getContext("2d");
-            ctx.reset();
-            if (!gp.shadow || gp.width < 2 || gp.bodyH < 2) return;
-            ctx.shadowColor = gp.dark ? "rgba(0,0,0,0.50)" : "rgba(0,0,0,0.26)";
-            ctx.shadowBlur = 20 * gp.k;
-            ctx.shadowOffsetX = 0;
-            ctx.shadowOffsetY = 6 * gp.k;
-            ctx.fillStyle = "#000000";
-            GS.build(ctx, gp.sp, gp.sp, gp.width, gp.bodyH, gp.radius, gp.tailX, gp.tailW, gp.tailH, gp.tailTipR);
-            ctx.fill();
-            ctx.shadowColor = "rgba(0,0,0,0)";
-            ctx.shadowBlur = 0;
-            ctx.shadowOffsetY = 0;
-            ctx.globalCompositeOperation = "destination-out";
-            GS.build(ctx, gp.sp, gp.sp, gp.width, gp.bodyH, gp.radius, gp.tailX, gp.tailW, gp.tailH, gp.tailTipR);
-            ctx.fill();
+        width: Math.ceil(gp.width + 2 * gp.sp)
+        height: Math.ceil(gp.height + 2 * gp.sp)
+        layer.enabled: gp.shadow             // kept as a picture: only a new outline is worth the two passes, not every frame of the window
+        readonly property real blurRadius: Math.max(1, Math.round(10 * gp.k))
+        readonly property vector2d texel: Qt.vector2d(1 / width, 1 / height)
+        Canvas {
+            id: shadowCv
+            anchors.fill: parent
+            visible: false
+            onPaint: {
+                var ctx = getContext("2d");
+                ctx.reset();
+                if (!gp.shadow || gp.width < 2 || gp.bodyH < 2) return;
+                ctx.fillStyle = "#000000";
+                GS.build(ctx, gp.sp, gp.sp, gp.width, gp.bodyH, gp.radius, gp.tailX, gp.tailW, gp.tailH, gp.tailTipR);
+                ctx.fill();
+            }
+            onWidthChanged: requestPaint()
+            onHeightChanged: requestPaint()
+            Connections { target: gp; function onShapeKeyChanged() { if (!gp.frozen || !gp.hold) shadowCv.requestPaint(); } }
+            Component.onCompleted: requestPaint()
         }
-        onWidthChanged: requestPaint()
-        onHeightChanged: requestPaint()
-        Connections { target: gp; function onShapeKeyChanged() { if (!gp.frozen || !gp.hold) shadowCv.requestPaint(); } }
-        Component.onCompleted: requestPaint()
+        ShaderEffectSource { id: shapeTex; anchors.fill: parent; visible: false; sourceItem: gp.shadow ? shadowCv : null }
+        ShaderEffect {
+            id: sideways
+            anchors.fill: parent
+            visible: false
+            property var shape: shapeTex
+            property var blurred: shapeTex
+            property real radius: shadowFx.blurRadius
+            property vector2d texel: shadowFx.texel
+            property real down: 0
+            property real strength: 1
+            property real compose: 0
+            fragmentShader: "softshadow.frag.qsb"
+        }
+        ShaderEffectSource { id: sidewaysTex; anchors.fill: parent; visible: false; sourceItem: gp.shadow ? sideways : null }
+        ShaderEffect {
+            anchors.fill: parent
+            visible: gp.width >= 2 && gp.bodyH >= 2
+            property var shape: shapeTex
+            property var blurred: sidewaysTex
+            property real radius: shadowFx.blurRadius
+            property vector2d texel: shadowFx.texel
+            property real down: 6 * gp.k
+            property real strength: gp.dark ? 0.50 : 0.26
+            property real compose: 1
+            fragmentShader: "softshadow.frag.qsb"
+        }
     }
 
     // ── solid base under the blurred backdrop (only while live) ──
