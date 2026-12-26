@@ -35,6 +35,23 @@ Scope {
 
     readonly property string fontFamily: dock ? dock.fontFamily : "Open Runde"
     readonly property string boldFontFamily: hub && hub.boldFontFamily ? hub.boldFontFamily : "Open Runde Semibold"
+    readonly property bool use24h: hub && hub.bar ? hub.bar.use24h : true          // Settings -> 24-hour clock
+    // the clock widget shows the time of this computer, so its label is the city of the system's time zone: "Europe/London" -> "LON"
+    property string clockCity: ""
+    Process {
+        running: root.ready && root.rev >= 0 && root.count("clock") > 0
+        command: ["sh", "-c", "printf %s \"${TZ:-$(readlink -f /etc/localtime)}\""]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                var p = text.trim().replace(/^:/, ""), m = p.match(/zoneinfo\/(.+)$/);        // a copied /etc/localtime has no name: no label then
+                var zone = m ? m[1] : (/^[A-Za-z_]+\/[A-Za-z_\/+-]+$/.test(p) ? p : "");
+                root.clockCity = zone.split("/").pop().replace(/[^A-Za-z]/g, "").slice(0, 3).toUpperCase();
+            }
+        }
+    }
+    // the forecast's hours and days are written when the weather arrives: fetch it again when the way to write them changes
+    readonly property string labelStyle: Qt.uiLanguage + "|" + use24h
+    onLabelStyleChanged: refreshSoon()
     readonly property string configDir: Quickshell.env("HOME") + "/.config/macwidgets"
 
     // Liquid Glass look = the Appearance sliders (Translucency / Blur / Liquid strength) of the Dock + Menu Bar
@@ -514,14 +531,15 @@ Scope {
     }
     readonly property var wxInfo: wmo(wxCode, wxDay)
     function hourLabel(iso, first) {
-        if (first) return "Now";
+        if (first) return I18n.trc("weather", "Now");
         var h = parseInt(iso.substr(11, 2));
+        if (root.use24h) return String(h);
         return (h % 12 === 0 ? 12 : h % 12) + (h < 12 ? "AM" : "PM");
     }
     function dayLabel(iso, i) {
-        if (i === 0) return "Today";
+        if (i === 0) return I18n.trc("weather", "Today");
         var d = new Date(parseInt(iso.substr(0, 4)), parseInt(iso.substr(5, 2)) - 1, parseInt(iso.substr(8, 2)));
-        return ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()];
+        return I18n.capital(I18n.locale().standaloneDayName(d.getDay(), Locale.ShortFormat).replace(/\.$/, ""));
     }
 
     function refresh() {

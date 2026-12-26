@@ -21,8 +21,9 @@ Item {
     property bool editing: false
 
     // City label supplied by the widget host.
-    // Riyadh = RIY, Dubai = DXB, London = LON, New York = NYC.
-    property string cityCode: "RIY"
+    // The first letters of the time zone's city: Riyadh = RIY, London = LON, New York = NEW.
+    property string cityCode: "CUP"
+    property bool use24h: false          // the "24-hour clock" setting
 
     // Liquid Glass inputs shared with Weather / Calendar.
     property bool glassReady: false
@@ -79,9 +80,9 @@ Item {
     }
 
     readonly property string liveTime: {
-        var hour = w.now.getHours() % 12
-        if (hour === 0)
-            hour = 12
+        var hour = w.now.getHours()
+        if (!w.use24h)
+            hour = hour % 12 === 0 ? 12 : hour % 12
 
         return hour + ":" + ("0" + w.now.getMinutes()).slice(-2)
     }
