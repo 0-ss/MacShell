@@ -64,6 +64,7 @@ Scope {
     readonly property bool shown: open || prog.value > 0.002
     readonly property bool gaming: bar && bar.gaming === true      // gaming mode: no mapped layer, no kept frames
     readonly property real p: Math.max(0, prog.value)
+    readonly property bool settled: open && prog.value > 0.985      // the opening animation is over
 
     Spring { id: prog; target: mc.open ? 1 : 0; response: 0.42; damping: 1.0; epsilon: 0.0015 }
 
@@ -135,7 +136,8 @@ Scope {
     function takeSwipe(on) {
         if (!swipeTakeover || on === swipeTaken) return;
         swipeTaken = on;
-        Quickshell.execDetached(["hyprctl", "eval", on ? luaTake : luaGive]);
+        // through Hyprland's socket, not a hyprctl process: starting a process stalled the first frame of the animation
+        Hyprland.dispatch("function() " + (on ? luaTake : luaGive) + " end");
     }
     readonly property bool wantSwipe: open && mode === "all"
     onWantSwipeChanged: takeSwipe(wantSwipe)
@@ -163,7 +165,7 @@ Scope {
     }
     // once the view is gone: back to the plain Mission Control snapshot, kept warm for the next opening
     onShownChanged: if (!shown) { mc.pickAddr = ""; mc.fadeExit = false; mc.dragging = false; mc.mode = "all"; warmT.restart(); }
-    onGamingChanged: { if (gaming) { mc.data = ({}); mc.gen++; } else warmT.restart(); }
+    onGamingChanged: { if (gaming) { mc.data = ({}); mc.snapKey = ""; mc.gen++; } else warmT.restart(); }
     Timer { id: warmT; interval: 60; onTriggered: { if (!mc.shown && !mc.gaming) mc.snapshot(); } }
     Component.onCompleted: warmT.restart()
 
@@ -213,6 +215,7 @@ Scope {
     }
 
     // ── what is on screen: monitors + windows (Hyprland's IPC answers, no process spawned) ──
+    property string snapKey: ""
     function snapshot() {
         var ms = Hyprland.monitors.values, ts = Hyprland.toplevels.values;
         var mons = {}, byId = {}, i, o;
@@ -232,6 +235,8 @@ Scope {
             o = ts[i].lastIpcObject;
             if (!o || o.address === undefined || !o.at || !o.size) continue;
             if (o.mapped === false || o.hidden === true) continue;
+            // a closed window can linger in Quickshell's list (seen after a config reload): no Wayland handle = no window
+            if (!ts[i].wayland) continue;
             var rec = {
                 addr: String(o.address).replace(/^0x/, ""),
                 cls: String(o["class"] || o.initialClass || ""),
@@ -283,6 +288,10 @@ Scope {
             out[mn] = { mon: m, wins: wins, minis: minis, wss: wss, active: m.ws, activeIdx: ai,
                         prevWins: prev ? prev.wins : [], nextWins: next ? next.wins : [] };
         }
+        // nothing changed since the last snapshot (the usual case for the refresh 90 ms into the opening): leave the tiles alone
+        var key = JSON.stringify(out);
+        if (key === snapKey && mc.data !== null) return true;
+        snapKey = key;
         mc.data = out;
         mc.gen++;
         return true;
@@ -806,9 +815,12 @@ Scope {
                             color: Qt.rgba(0, 0, 0, 0.38 * mc.p)
                         }
                         // live picture of the window, with rounded corners
+                        // drawn at the window's real size and only SCALED into place: the texture is redrawn when the window has a new
+                        // picture, not on every frame of the animation
                         Item {
                             id: face
-                            anchors.fill: parent
+                            width: tile.sw; height: tile.sh
+                            transform: Scale { xScale: tile.width / Math.max(1, tile.sw); yScale: tile.height / Math.max(1, tile.sh) }
                             layer.enabled: true
                             layer.textureSize: tile.texSize
                             layer.smooth: true
@@ -834,16 +846,24 @@ Scope {
                                 anchors.fill: parent
                                 // kept while closed (its last frame is what the opening shows), streamed only while open
                                 want: (!mc.gaming && !mc.hub.previewHold && !mc.hub.closingWins[tile.addr]) ? (mc.hub.tlTick, mc.hub.tlFor(tile.addr)) : null
-                                wantLive: mc.open && tile.desk === 0 && !mc.hub.storm
+                                // no 60 fps stream per window: one frame when the view opens, then 15 fps once everything has landed
+                                wantLive: false
                             }
+                            Timer {
+                                interval: 66; repeat: true
+                                running: mc.settled && tile.desk === 0 && !mc.hub.storm
+                                onTriggered: cap.snap()
+                            }
+                            Connections { target: mc; function onOpenChanged() { if (mc.open && tile.desk === 0) cap.snap(); } }
                         }
                         Item {
                             id: faceMask
-                            anchors.fill: parent
+                            width: tile.sw; height: tile.sh
                             layer.enabled: true
-                            layer.textureSize: tile.texSize
+                            layer.textureSize: Qt.size(Math.ceil(tile.texSize.width / 2), Math.ceil(tile.texSize.height / 2))
                             visible: false
-                            Rectangle { anchors.fill: parent; radius: tile.radius; color: "black" }
+                            // the corners look the same size at any scale; rounded to 2 px so the mask is only redrawn a few times
+                            Rectangle { anchors.fill: parent; radius: 2 * Math.round(tile.radius * tile.sw / Math.max(1, tile.width) / 2); color: "black" }
                         }
                         // hover / keyboard selection: the macOS blue ring
                         Rectangle {
