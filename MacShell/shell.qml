@@ -190,9 +190,17 @@ ShellRoot {
                 }
                 // focus only matters when it moves to ANOTHER window (titles changing re-send the same one)
                 if (en === "activewindowv2") { if (event.data === sharedHub.lastActive) return; sharedHub.lastActive = event.data; }
-                sharedHub.geoHot = true; geoCool.restart(); tlDebounce.restart();
+                sharedHub.geoWarm = true; geoRest.restart(); tlDebounce.restart();
             }
         }
+        // After an event the windows are read ten times a second for a moment. Hyprland answers with the place a window is GOING to, not where its
+        // animation is, so reading it 60 times a second only pays while someone drags or resizes one: two changes in a row (or one without
+        // any event) switch to that.
+        property bool geoWarm: false
+        property int geoMoves: 0
+        Timer { id: geoRest; interval: 1500; onTriggered: sharedHub.geoWarm = false }
+        // monData and glassClients are being kept up to date (the poll only runs while some glass needs it, and stops in Game Mode)
+        readonly property bool geoLive: ipcOk && !ipcBroken && (barWantsGeo || dockWantsGeo)
 
         // ── window capture gate (shared by the Menu Bar and the Dock glass) ──
         // A window is only handed to a ScreencopyView 0.2 s after it appeared (shorter than the open animation, so nobody sees it),
@@ -238,7 +246,7 @@ ShellRoot {
         }
         // Fallback path (hyprctl, three processes per poll). Only used while the fast path below is not available.
         Timer {
-            interval: sharedHub.geoHot ? 90 : 250
+            interval: sharedHub.geoHot || sharedHub.geoWarm ? 90 : 250
             repeat: true
             running: (sharedHub.barWantsGeo || sharedHub.dockWantsGeo) && !sharedHub.ipcOk
             triggeredOnStart: true
@@ -281,9 +289,9 @@ ShellRoot {
                      + (c.workspace ? c.workspace.id : 0) + "," + c.monitor + "," + (c.floating ? 1 : 0) + "," + c.fullscreen + ","
                      + (c.mapped ? 1 : 0) + (c.hidden ? 1 : 0) + ";";
             }
-            if (key === geoLast) return;
+            if (key === geoLast) { geoMoves = 0; if (geoHot && !geoCool.running) geoCool.restart(); return; }
             geoLast = key;
-            geoHot = true; geoCool.restart();
+            if (++geoMoves > 1 || !geoWarm) { geoHot = true; geoCool.restart(); }
             monData = mo;
             glassClients = cl;
         }
@@ -304,8 +312,8 @@ ShellRoot {
             }
         }
         Timer {
-            // fast (60 Hz) for 1.5 s after any window event, otherwise a relaxed 2.5 Hz check (idle CPU)
-            interval: sharedHub.geoHot ? 16 : 400
+            // 60 Hz while a window is being moved, 10 Hz for 1.5 s after an event, otherwise a relaxed 2.5 Hz check (idle CPU)
+            interval: sharedHub.geoHot ? 16 : (sharedHub.geoWarm ? 100 : 400)
             repeat: true
             running: (sharedHub.barWantsGeo || sharedHub.dockWantsGeo) && !sharedHub.ipcBroken
             triggeredOnStart: true
