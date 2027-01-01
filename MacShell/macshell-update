@@ -2,9 +2,11 @@
 # macshell-update: checks GitHub for a newer MacShell and installs it.
 #
 #   macshell-update check [--json]     is there a newer version?   (exit 0 = up to date, 10 = update available)
-#   macshell-update update [--yes] [--force] [--ref REF]
+#   macshell-update update [--yes] [--force] [--ref REF] [--notify]   (exit 75 = GitHub not reachable, try again later)
 #   macshell-update rollback           go back to the previous install
 #   macshell-update status             what is installed
+#
+# --notify shows a desktop notification with the result (the daily timer uses it).
 #
 # The shell calls this itself (UpdateChecker.qml). Environment: MACSHELL_REPO, MACSHELL_BRANCH, GITHUB_TOKEN
 
@@ -30,7 +32,7 @@ INSTALLED="$LOCAL_VERSION"
 [ -z "$INSTALLED" ] && INSTALLED="$(state_get installed)"
 INSTALLED="${INSTALLED:-unknown}"
 
-JSON=0 YES=0 FORCE=0 REF=""
+JSON=0 YES=0 FORCE=0 NOTIFY=0 REF=""
 
 gh_api() { curl -fsSL --max-time 15 ${GITHUB_TOKEN:+-H "Authorization: Bearer $GITHUB_TOKEN"} -H "Accept: $1" "$2"; }
 latest_release() {
@@ -61,6 +63,11 @@ fetch_latest() {
 
 short() { case "$1" in [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]*) printf '%.7s' "$1" ;; *) printf '%s' "$1" ;; esac; }
 clean() { printf '%s' "$1" | tr -d '"\\\n\r' | cut -c1-200; }
+
+notify() { # notify <title> <message>
+    [ "$NOTIFY" = 1 ] && command -v notify-send >/dev/null 2>&1 && notify-send -a MacShell "$1" "$2" >/dev/null 2>&1
+    return 0
+}
 
 emit() { # emit <status> <message>
     local status="$1" msg="$2" url=""
@@ -100,7 +107,7 @@ cmd_update() {
     if [ -n "$REF" ]; then
         id="$REF"; type="release"; [[ "$REF" =~ ^[0-9a-f]{7,40}$ ]] && type="commit"
     else
-        fetch_latest || { echo "Could not reach GitHub (repository $REPO)." >&2; return 1; }
+        fetch_latest || { echo "Could not reach GitHub (repository $REPO)." >&2; return 75; }
         id="$LATEST"; type="$LATEST_TYPE"
     fi
     if { [ "$id" = "$INSTALLED" ] || { is_ver "$INSTALLED" && is_ver "$id" && ver_ge "$INSTALLED" "$id"; }; } && [ "$FORCE" = 0 ] && [ -z "$REF" ]; then
@@ -117,10 +124,16 @@ cmd_update() {
     mkdir -p "$tmp/src"
     echo "Downloading $REPO ($(short "$id"))..."
     curl -fsSL --max-time 180 "https://github.com/$REPO/archive/$id.tar.gz" | tar -xz --strip-components=1 -C "$tmp/src" \
-        || { echo "Download failed." >&2; return 1; }
+        || { echo "Download failed." >&2; return 75; }
     if [ ! -f "$tmp/src/install.sh" ]; then echo "install.sh is missing in that version." >&2; return 1; fi
-    MACSHELL_REPO="$REPO" MACSHELL_BRANCH="$BRANCH" MACSHELL_DEST="$DEST" \
-        bash "$tmp/src/install.sh" --update --yes --from-dir "$tmp/src" --resolved-id "$id" --resolved-type "$type"
+    if MACSHELL_REPO="$REPO" MACSHELL_BRANCH="$BRANCH" MACSHELL_DEST="$DEST" \
+        bash "$tmp/src/install.sh" --update --yes --from-dir "$tmp/src" --resolved-id "$id" --resolved-type "$type"; then
+        notify "MacShell updated" "Now on $(short "$id"). It reloads by itself."
+        return 0
+    fi
+    echo "The installer reported an error. Roll back with: macshell-update rollback" >&2
+    notify "MacShell update failed" "The installer reported an error. Run: macshell-update rollback"
+    return 1
 }
 
 cmd_rollback() {
@@ -154,6 +167,7 @@ while [ $# -gt 0 ]; do
         --json) JSON=1 ;;
         -y|--yes) YES=1 ;;
         --force) FORCE=1 ;;
+        --notify) NOTIFY=1 ;;
         --ref) REF="${2:-}"; shift ;;
         -h|--help) cmd=help ;;
         *) echo "unknown option: $1" >&2; exit 2 ;;
