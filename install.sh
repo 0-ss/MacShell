@@ -258,6 +258,10 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 ExecStart=$upd
+# macshell-update exits with 75 while GitHub is not reachable (offline, for example): only that is worth a retry
+Restart=on-failure
+RestartPreventExitStatus=1 2
+RestartSec=10min
 UNIT
     cat > "$UNIT_DIR/macshell-update.timer" <<UNIT
 [Unit]
